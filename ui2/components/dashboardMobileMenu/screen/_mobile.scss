@@ -1,0 +1,43 @@
+@use '@/ui/abstracts';
+@use '@/ui/keyframes/_slideIn';
+@use '@/ui/keyframes/_slideOut';
+
+.container {
+  @include abstracts.mq('mobileS') {
+    @include abstracts.boxProperty(150%, 450px, '', 0px, inherit);
+    @include abstracts.displayFlex(space-between, center, column nowrap);
+    background: abstracts.$black;
+    gap: 10px;
+  }
+}
+.menuOpen {
+  @include abstracts.boxProperty(150px, 100vh, '', 15px, inherit);
+  animation: SlideIn 0.5s forwards;
+  @include abstracts.displayFlex(space-between, center, column nowrap);
+  background: abstracts.$black;
+  // margin-top: 40px;
+
+  .logoWrapper {
+    width: 100%;
+    height: 70px;
+    text-align: center;
+    border-bottom: 1px solid white;
+    margin-bottom: 20px;
+  }
+}
+
+.menuClose {
+  @include abstracts.boxProperty(150px, 100vh, '', 15px, inherit);
+  animation: SlideOut 0.5s forwards;
+  @include abstracts.displayFlex(space-between, center, column nowrap);
+  background: abstracts.$black;
+  // margin-top: 40px;
+
+  .logoWrapper {
+    width: 100%;
+    height: 70px;
+    text-align: center;
+    border-bottom: 1px solid white;
+    margin-bottom: 20px;
+  }
+}
