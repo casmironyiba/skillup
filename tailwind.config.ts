@@ -33,7 +33,7 @@ const config = {
       colors: {
         inherit:'inherit',
         light:'#eeeeee',
-        // white:'#ffffff',
+        dark:'#333333',
         authButton:'purple',
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

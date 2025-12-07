@@ -8,12 +8,12 @@ import { motion } from "framer-motion";
 import CourseCardSearch from "@/components/CourseCardSearch";
 import SelectedCourse from "./SelectedCourse";
 import { ICourse } from "@/types/user";
-import { useAuth } from "@/context/AuthContext";
+// import { useAuth } from "@/context/AuthContext";
 
 const Search = () => {
   const searchParams = useSearchParams();
   const id = searchParams.get("id");
-  const { user, userData } = useAuth()
+  // const { user, userData } = useAuth()
   const { courses, isLoading, error } = useGetCoursesQuery();
   const [selectedCourse, setSelectedCourse] = useState<ICourse | null>(null);
   const router = useRouter();
@@ -62,39 +62,51 @@ const Search = () => {
       transition={{ duration: 0.5 }}
       className="search"
     >
-      <h1 className="search__title">List of available courses</h1>
-      <h2 className="search__subtitle">{courses.length} courses avaiable</h2>
-      <div className="search__content">
-        <motion.div
-          initial={{ y: 40, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="search__courses-grid"
-        >
-          {courses.map((course) => (
-            <CourseCardSearch
-              key={course.id}
-              course={course}
-              isSelected={selectedCourse?.id === course.id}
-              onClick={() => handleCourseSelect(course)}
-            />
-          ))}
-        </motion.div>
-
-        {selectedCourse && (
-          <motion.div
-            initial={{ y: 40, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            transition={{ duration: 0.5, delay: 0.5 }}
-            className="search__selected-course"
-          >
-            <SelectedCourse
-              course={selectedCourse}
-              handleEnrollNow={handleEnrollNow}
-            />
-          </motion.div>
-        )}
-      </div>
+      {courses.filter((course) => course.status === 'Approved').length < 1 ? (
+        <div className="search__no-courses">
+          <h2>No courses available</h2>
+          <p>Please check back later for new courses.</p>
+        </div>
+      ) : (
+        <>
+          <h1 className="search__title">List of available courses</h1>
+          <h2 className="search__subtitle">
+            {courses.filter((course) => course.status ==='Approved').length} courses available
+          </h2>
+          <div className="search__content">
+            <motion.div
+              initial={{ y: 40, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ duration: 0.5, delay: 0.2 }}
+              className="search__courses-grid"
+            >
+              {courses
+                .filter((course) => course.status === 'Approved')
+                .map((course) => (
+                  <CourseCardSearch
+                    key={course.id}
+                    course={course}
+                    isSelected={selectedCourse?.id === course.id}
+                    onClick={() => handleCourseSelect(course)}
+                  />
+                ))}
+            </motion.div>
+            {selectedCourse && (
+              <motion.div
+                initial={{ y: 40, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.5, delay: 0.5 }}
+                className="search__selected-course"
+              >
+                <SelectedCourse
+                  course={selectedCourse}
+                  handleEnrollNow={handleEnrollNow}
+                />
+              </motion.div>
+            )}
+          </div>
+        </>
+      )}
     </motion.div>
   );
 };

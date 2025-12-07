@@ -3,40 +3,14 @@ import React, { useState, useEffect } from 'react';
 import {
   Edit3,
   Save,
-  X,
-  User,
-  Mail,
-  Phone,
-  Globe,
-  Award,
-  BookOpen,
-  Clock,
-  Star,
-  TrendingUp,
-  Users,
-  DollarSign,
-  Eye,
   Target,
-  Calendar,
-  Activity,
-  Plus,
-  Trash2,
-  CreditCard,
-  Bank,
-  Shield,
   GraduationCap,
-  MapPin,
   Heart,
-  Settings,
-  Building,
-  Lock,
-  AlertCircle,
-  CheckCircle
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { instructorService, studentService, userService } from '@/lib/firebase-services/user-service';
 import { ArrayField, FormField2 } from '@/components/ui/form';
-
+import { ProfilePictureUpload } from '@/components/ProfilePictureUpload';
 
 export const StudentProfileForm = ({ editMode, setEditMode, showNotification }:{editMode:any,setEditMode:any,showNotification:any}) => {
   const { userData: authUser, updateUser } = useAuth();
@@ -72,7 +46,7 @@ export const StudentProfileForm = ({ editMode, setEditMode, showNotification }:{
     }
   }, [authUser]);
 
-  const handleInputChange = (field, value) => {
+  const handleInputChange = (field:any, value:any) => {
     setFormData(prev => ({
       ...prev,
       [field]: value
@@ -100,19 +74,14 @@ export const StudentProfileForm = ({ editMode, setEditMode, showNotification }:{
 
     setLoading(true);
     try {
-      // Update basic user info
       await userService.updateUserBasicInfo(authUser.uid, {
         name: formData.name,
         displayName: formData.name
       });
 
-      // Update student metadata - need to create this method in your service
       await userService.updateUserAddress(authUser.uid, {
-        // This method exists, but we need a more general metadata update method
+        // Update address related fields
       });
-
-      // For now, we'll use a generic approach
-      // You might want to add updateStudentMetadata to your StudentService
 
       setEditMode((prev:any) => ({ ...prev, profile: false }));
       showNotification('Profile updated successfully');
@@ -165,6 +134,15 @@ export const StudentProfileForm = ({ editMode, setEditMode, showNotification }:{
           )}
           {loading ? 'Saving...' : editMode.profile ? 'Save Changes' : 'Edit Profile'}
         </button>
+      </div>
+
+      {/* Profile Picture Section */}
+      <div className="flex justify-center mb-8">
+        <ProfilePictureUpload
+          currentPhotoURL={authUser?.photoURL}
+          onUploadSuccess={(url:string) => showNotification('Profile picture updated successfully')}
+          onUploadError={(error: any) => showNotification(error, 'error')}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -259,5 +237,4 @@ export const StudentProfileForm = ({ editMode, setEditMode, showNotification }:{
     </div>
   );
 };
-
 

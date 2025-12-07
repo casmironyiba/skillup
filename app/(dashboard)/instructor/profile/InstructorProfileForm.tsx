@@ -3,88 +3,50 @@ import React, { useState, useEffect } from 'react';
 import {
   Edit3,
   Save,
-  X,
-  User,
-  Mail,
-  Phone,
-  Globe,
-  Award,
-  BookOpen,
-  Clock,
-  Star,
-  TrendingUp,
-  Users,
-  DollarSign,
-  Eye,
   Target,
-  Calendar,
-  Activity,
-  Plus,
-  Trash2,
-  CreditCard,
-  Bank,
-  Shield,
   GraduationCap,
-  MapPin,
   Heart,
-  Settings,
-  Building,
-  Lock,
-  AlertCircle,
-  CheckCircle
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { instructorService, studentService, userService } from '@/lib/firebase-services/user-service';
 import { ArrayField, FormField2 } from '@/components/ui/form';
+import { ProfilePictureUpload } from '@/components/ProfilePictureUpload';
 
-// Instructor Profile Form Component
 export const InstructorProfileForm = ({ editMode, setEditMode, showNotification }:{editMode:any,setEditMode:any,showNotification:any}) => {
   const { userData: authUser, updateUser } = useAuth();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
-    // Basic Info
     name: '',
-    title: '',
     bio: '',
     phone: '',
-    
-    // Professional Info
-    specializations: [],
-    experience: '',
-    certifications: [],
-    languages: [],
-    timeZone: 'UTC',
-    
-    // Social Links
-    linkedinProfile: '',
-    personalWebsite: '',
-    socialMedia: {}
+    dateOfBirth: '',
+    education: '',
+    interests: [],
+    goals: [],
+    socialMedia: {},
+    notes: ''
   });
 
   useEffect(() => {
-    if (authUser?.publicMetadata?.userType === 'instructor') {
-      const profile = authUser.publicMetadata?.instructorProfile;
+    if (authUser?.publicMetadata?.userType === 'student') {
       const metadata = authUser.publicMetadata;
       const unsafe = authUser.unsafeMetadata;
 
       setFormData({
-        name: profile?.name || authUser.name || '',
-        title: profile?.title || '',
+        name: authUser.name || '',
         bio: metadata?.bio || '',
         phone: metadata?.phone || '',
-        specializations: metadata?.specializations || [],
-        experience: metadata?.experience || '',
-        certifications: metadata?.certifications || [],
-        languages: metadata?.languages || ['English'],
-        timeZone: metadata?.timeZone || 'UTC',
-        linkedinProfile: unsafe?.linkedinProfile || '',
-        personalWebsite: unsafe?.personalWebsite || '',
-        socialMedia: unsafe?.socialMedia || {}
+        dateOfBirth: metadata?.dateOfBirth || '',
+        education: metadata?.education || '',
+        interests: metadata?.interests || [],
+        goals: metadata?.goals || [],
+        socialMedia: unsafe?.socialMedia || {},
+        notes: unsafe?.notes || ''
       });
     }
   }, [authUser]);
 
-  const handleInputChange = (field:any, value:any) => {
+  const handleInputChange = (field, value) => {
     setFormData(prev => ({
       ...prev,
       [field]: value
@@ -100,7 +62,7 @@ export const InstructorProfileForm = ({ editMode, setEditMode, showNotification 
     }
   };
 
-  const handleArrayRemove = (field:any, index:number) => {
+  const handleArrayRemove = (field:any, index:any) => {
     setFormData(prev => ({
       ...prev,
       [field]: prev[field].filter((_, i) => i !== index)
@@ -109,34 +71,22 @@ export const InstructorProfileForm = ({ editMode, setEditMode, showNotification 
 
   const handleSave = async () => {
     if (!authUser?.uid) return;
-    
+
     setLoading(true);
     try {
-      await instructorService.updateInstructorProfile(authUser.uid, {
+      await userService.updateUserBasicInfo(authUser.uid, {
         name: formData.name,
-        title: formData.title
+        displayName: formData.name
       });
 
-      await instructorService.updateInstructorMetadata(authUser.uid, {
-        bio: formData.bio,
-        phone: formData.phone,
-        specializations: formData.specializations,
-        experience: formData.experience,
-        certifications: formData.certifications,
-        languages: formData.languages,
-        timeZone: formData.timeZone
-      });
-
-      await instructorService.updateUnsafeMetadata(authUser.uid, {
-        linkedinProfile: formData.linkedinProfile,
-        personalWebsite: formData.personalWebsite,
-        socialMedia: formData.socialMedia
+      await userService.updateUserAddress(authUser.uid, {
+        // Update address related fields
       });
 
       setEditMode((prev:any) => ({ ...prev, profile: false }));
       showNotification('Profile updated successfully');
-      
-      const updatedUser = await instructorService.getUserById(authUser.uid);
+
+      const updatedUser = await userService.getUserById(authUser.uid);
       if (updatedUser) {
         updateUser(updatedUser);
       }
@@ -152,15 +102,15 @@ export const InstructorProfileForm = ({ editMode, setEditMode, showNotification 
     <div className="bg-white rounded-2xl shadow-sm p-6">
       <div className="flex items-center justify-between mb-6">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
-            <User size={24} className="text-blue-600" />
+          <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
+            <GraduationCap size={24} className="text-green-600" />
           </div>
           <div>
             <h2 className="text-2xl font-semibold text-gray-900">Instructor Profile</h2>
-            <p className="text-gray-600">Manage your professional information</p>
+            <p className="text-gray-600">Manage your learning profile and preferences</p>
           </div>
         </div>
-        
+
         <button
           onClick={() => {
             if (editMode.profile) {
@@ -170,11 +120,10 @@ export const InstructorProfileForm = ({ editMode, setEditMode, showNotification 
             }
           }}
           disabled={loading}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
-            editMode.profile
-              ? 'bg-green-600 text-white hover:bg-green-700'
-              : 'bg-blue-600 text-white hover:bg-blue-700'
-          } disabled:opacity-50 disabled:cursor-not-allowed`}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${editMode.profile
+            ? 'bg-green-600 text-white hover:bg-green-700'
+            : 'bg-blue-600 text-white hover:bg-blue-700'
+            } disabled:opacity-50 disabled:cursor-not-allowed`}
         >
           {loading ? (
             <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -187,158 +136,107 @@ export const InstructorProfileForm = ({ editMode, setEditMode, showNotification 
         </button>
       </div>
 
+      {/* Profile Picture Section */}
+      <div className="flex justify-center mb-8">
+        <ProfilePictureUpload
+          currentPhotoURL={authUser?.photoURL}
+          onUploadSuccess={(url) => showNotification('Profile picture updated successfully')}
+          onUploadError={(error) => showNotification(error, 'error')}
+        />
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Basic Information */}
+        {/* Personal Information */}
         <div className="space-y-6">
           <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Basic Information</h3>
-            
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Personal Information</h3>
+
             <div className="space-y-4">
               <FormField2
                 label="Full Name"
                 value={formData.name}
-                onChange={(value:any) => handleInputChange('name', value)}
+                onChange={(value: any) => handleInputChange('name', value)}
                 editMode={editMode.profile}
                 placeholder="Enter your full name"
               />
 
               <FormField2
-                label="Professional Title"
-                value={formData.title}
-                onChange={(value:any) => handleInputChange('title', value)}
-                editMode={editMode.profile}
-                placeholder="e.g., Senior Web Developer, UI/UX Designer"
-              />
-
-              <FormField2
-                label="Bio / Description"
+                label="Bio"
                 value={formData.bio}
-                onChange={(value:any) => handleInputChange('bio', value)}
+                onChange={(value: any) => handleInputChange('bio', value)}
                 editMode={editMode.profile}
                 type="textarea"
-                placeholder="Tell students about yourself, your experience, and teaching style..."
+                placeholder="Tell others about yourself and your learning journey..."
               />
 
               <FormField2
-                label="Contact Phone"
+                label="Phone Number"
                 value={formData.phone}
-                onChange={(value:any) => handleInputChange('phone', value)}
+                onChange={(value: any) => handleInputChange('phone', value)}
                 editMode={editMode.profile}
                 type="tel"
                 placeholder="+1 (555) 123-4567"
               />
-            </div>
-          </div>
 
-          {/* Social Links */}
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Social Links</h3>
-            
-            <div className="space-y-4">
               <FormField2
-                label="LinkedIn Profile"
-                value={formData.linkedinProfile}
-                onChange={(value:any) => handleInputChange('linkedinProfile', value)}
+                label="Date of Birth"
+                value={formData.dateOfBirth}
+                onChange={(value: any) => handleInputChange('dateOfBirth', value)}
                 editMode={editMode.profile}
-                type="url"
-                placeholder="https://linkedin.com/in/yourprofile"
+                type="date"
               />
 
               <FormField2
-                label="Personal Website"
-                value={formData.personalWebsite}
-                onChange={(value:any) => handleInputChange('personalWebsite', value)}
+                label="Education Level"
+                value={formData.education}
+                onChange={(value: any) => handleInputChange('education', value)}
                 editMode={editMode.profile}
-                type="url"
-                placeholder="https://yourwebsite.com"
+                placeholder="e.g., High School, Bachelor's Degree, Master's Degree"
               />
             </div>
           </div>
         </div>
 
-        {/* Professional Information */}
+        {/* Learning Preferences */}
         <div className="space-y-6">
           <ArrayField
-            label="Specializations"
-            items={formData.specializations}
-            onAdd={(value:any) => handleArrayAdd('specializations', value)}
-            onRemove={(index:number) => handleArrayRemove('specializations', index)}
+            label="Interests"
+            items={formData.interests}
+            onAdd={(value: any) => handleArrayAdd('interests', value)}
+            onRemove={(index: number) => handleArrayRemove('interests', index)}
             editMode={editMode.profile}
-            placeholder="Add specialization (e.g., React, Node.js, Python)"
-            colorClass="bg-blue-100 text-blue-800"
+            placeholder="Add interest (e.g., Programming, Design, Marketing)"
+            colorClass="bg-purple-100 text-purple-800"
+            showIcon={Heart}
           />
 
           <ArrayField
-            label="Languages"
-            items={formData.languages}
-            onAdd={(value:any) => handleArrayAdd('languages', value)}
-            onRemove={(index:number) => handleArrayRemove('languages', index)}
+            label="Learning Goals"
+            items={formData.goals}
+            onAdd={(value: any) => handleArrayAdd('goals', value)}
+            onRemove={(index: number) => handleArrayRemove('goals', index)}
             editMode={editMode.profile}
-            placeholder="Add language (e.g., English, Spanish, French)"
-            colorClass="bg-green-100 text-green-800"
+            placeholder="Add learning goal (e.g., Build a web app, Get certified)"
+            colorClass="bg-indigo-100 text-indigo-800"
+            showIcon={Target}
           />
 
-          <ArrayField
-            label="Certifications"
-            items={formData.certifications}
-            onAdd={(value:any) => handleArrayAdd('certifications', value)}
-            onRemove={(index:number) => handleArrayRemove('certifications', index)}
-            editMode={editMode.profile}
-            placeholder="Add certification"
-            colorClass="bg-yellow-100 text-yellow-800"
-            showIcon={Award}
-          />
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Experience</label>
-              {editMode.profile ? (
-                <select
-                  value={formData.experience}
-                  onChange={(e) => handleInputChange('experience', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  <option value="">Select experience</option>
-                  <option value="Less than 1 year">Less than 1 year</option>
-                  <option value="1-2 years">1-2 years</option>
-                  <option value="3-5 years">3-5 years</option>
-                  <option value="5-10 years">5-10 years</option>
-                  <option value="10+ years">10+ years</option>
-                </select>
-              ) : (
-                <p className="text-gray-900">{formData.experience || 'Not set'}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Timezone</label>
-              {editMode.profile ? (
-                <select
-                  value={formData.timeZone}
-                  onChange={(e) => handleInputChange('timeZone', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  <option value="UTC">UTC</option>
-                  <option value="America/New_York">Eastern Time</option>
-                  <option value="America/Chicago">Central Time</option>
-                  <option value="America/Denver">Mountain Time</option>
-                  <option value="America/Los_Angeles">Pacific Time</option>
-                  <option value="Europe/London">London</option>
-                  <option value="Europe/Paris">Paris</option>
-                  <option value="Asia/Tokyo">Tokyo</option>
-                </select>
-              ) : (
-                <p className="text-gray-900">{formData.timeZone || 'UTC'}</p>
-              )}
-            </div>
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Additional Notes</h3>
+            <FormField2
+              label="Personal Notes"
+              value={formData.notes}
+              onChange={(value: any) => handleInputChange('notes', value)}
+              editMode={editMode.profile}
+              type="textarea"
+              placeholder="Any additional information or notes..."
+            />
           </div>
         </div>
       </div>
     </div>
   );
 };
-
-
 
 // Instructor Stats Component
 // export const InstructorStatsCard = () => {

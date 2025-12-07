@@ -1,12 +1,15 @@
 import AccordionSections from "@/components/AccordionSections";
 import { Button } from "@/components/ui/button";
 import Linker from "@/components/ui/linker";
+import { useAuth } from "@/context/AuthContext";
 import { formatPrice } from "@/lib/utils";
 import { ISelectedCourseProps } from "@/types/user";
 import React from "react";
 
 const SelectedCourse = ({ course, handleEnrollNow }: ISelectedCourseProps) => {
-  console.log(course)
+  const { user } = useAuth();
+  console.log(course.enrolledStudents)
+  console.log(user)
   return (
     <div className="selected-course">
       <div>
@@ -36,12 +39,16 @@ const SelectedCourse = ({ course, handleEnrollNow }: ISelectedCourseProps) => {
             <Linker href={`/coursepreviews/${course.id}`} className='color-blue-500 '>Previews</Linker>
           </span>
 
-          <Button
-            onClick={() => handleEnrollNow(course.id as string)}
-            className="bg-primary-700 hover:bg-primary-600"
-          >
-            Enroll Now
-          </Button>
+          {course.enrolledStudents?.find((student) => student.studentEmail === user?.email) ? (
+            <span className="text-primary-700 font-semibold">Enrolled</span>
+          ) : (
+            <Button
+              onClick={() => handleEnrollNow(course.id as string)}
+              className="bg-primary-700 hover:bg-primary-600"
+            >
+              Enroll Now
+            </Button>
+          )}
         </div>
       </div>
     </div>

@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useRouter } from "next/navigation";
 import CourseCardSearch from "@/components/CourseCardSearch";
 // import { useUser } from "@clerk/nextjs";
-import {useGetCoursesQuery} from "@/hooks/courses/useGetCourseQuery";
+import { useGetCoursesQuery } from "@/hooks/courses/useGetCourseQuery";
 
 const LoadingSkeleton = () => {
   return (
@@ -94,9 +94,8 @@ const Landing = () => {
               fill
               priority={index === currentImage}
               sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-              className={`landing__hero-image ${
-                index === currentImage ? "landing__hero-image--active" : ""
-              }`}
+              className={`landing__hero-image ${index === currentImage ? "landing__hero-image--active" : ""
+                }`}
             />
           ))}
         </div>
@@ -131,20 +130,23 @@ const Landing = () => {
 
         <div className="landing__courses">
           {courses &&
-            courses.slice(0, 4).map((course, index) => (
-              <motion.div
-                key={course.id}
-                initial={{ y: 50, opacity: 0 }}
-                whileInView={{ y: 0, opacity: 1 }}
-                transition={{ duration: 0.5, delay: index * 0.2 }}
-                viewport={{ amount: 0.4 }}
-              >
-                <CourseCardSearch
-                  course={course}
-                  onClick={() => handleCourseClick(course.id as string)}
-                />
-              </motion.div>
-            ))}
+            courses
+              .slice(0, 4)
+              .filter((course) => course.status === 'Approved')
+              .map((course, index) => (
+                <motion.div
+                  key={course.id}
+                  initial={{ y: 50, opacity: 0 }}
+                  whileInView={{ y: 0, opacity: 1 }}
+                  transition={{ duration: 0.5, delay: index * 0.2 }}
+                  viewport={{ amount: 0.4 }}
+                >
+                  <CourseCardSearch
+                    course={course}
+                    onClick={() => handleCourseClick(course.id as string)}
+                  />
+                </motion.div>
+              ))}
         </div>
       </motion.div>
     </motion.div>

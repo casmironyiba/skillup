@@ -109,6 +109,7 @@ interface ICourse {
   currentChapter?: IChapter | null;
   currentSection?: ISection | null;
   currentVideo?: ILearningMaterial | null;
+  isApproved:boolean;
 }
 interface IEnrollment {
   userId: string;

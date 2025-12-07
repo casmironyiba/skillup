@@ -1,8 +1,9 @@
 import { ArrayField, FormField2 } from "@/components/ui/form";
 import { useAuth } from "@/context/AuthContext";
 import { userService } from "@/lib/firebase-services/user-service";
-import { AlertCircle, Edit3, Save, Shield } from "lucide-react";
+import { AlertCircle, Edit3, Save, Shield, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ProfilePictureUpload } from "@/components/ProfilePictureUpload";
 
 export const AdminProfileForm = ({ editMode, setEditMode, showNotification }:{editMode:any,setEditMode:any, showNotification:any}) => {
   const { userData: authUser, updateUser } = useAuth();
@@ -57,7 +58,7 @@ export const AdminProfileForm = ({ editMode, setEditMode, showNotification }:{ed
     }
   };
 
-  const handleArrayRemove = (field:any, indexnumber) => {
+  const handleArrayRemove = (field:any, index:number) => {
     setFormData(prev => ({
       ...prev,
       [field]: prev[field].filter((_, i) => i !== index)
@@ -128,6 +129,15 @@ export const AdminProfileForm = ({ editMode, setEditMode, showNotification }:{ed
           )}
           {loading ? 'Saving...' : editMode.profile ? 'Save Changes' : 'Edit Profile'}
         </button>
+      </div>
+
+      {/* Profile Picture Section */}
+      <div className="flex justify-center mb-8">
+        <ProfilePictureUpload
+          currentPhotoURL={authUser?.photoURL}
+          onUploadSuccess={(url) => showNotification('Profile picture updated successfully')}
+          onUploadError={(error) => showNotification(error, 'error')}
+        />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -271,6 +281,5 @@ export const AdminProfileForm = ({ editMode, setEditMode, showNotification }:{ed
     </div>
   );
 };
-
 
 
