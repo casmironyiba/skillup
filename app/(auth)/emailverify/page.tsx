@@ -5,7 +5,7 @@ import EmailVerify from '@/components/EmailVerify';
 export default async function Page() {
 
   return (
-    <div className="w-full max-w-[400px] h-[350px]">
+    <div className="w-full h-full">
       <EmailVerify />
     </div>
 

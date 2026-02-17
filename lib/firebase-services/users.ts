@@ -1,7 +1,7 @@
 import { IAdminUser, IInstructorMetrics, IInstructorProfile, IInstructorUser, IStudentUser, ISubscription, IUserProgress } from "@/types/user";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "./firebaseConfig";
-import {convertTimestamps} from "../utils";
+import { convertTimestamps } from "../utils";
 
 
 // Union type for all user types
@@ -48,6 +48,20 @@ export function getUserDisplayName(user: any): string {
 export function getUserEmail(user: any): string {
   return user?.email || '';
 }
+
+export async function getUserByUid(uid: string): Promise<IUser | null> {
+  try {
+    const userDoc = await getDoc(doc(db, 'users', uid))
+    if (userDoc.exists()) {
+      return userDoc.data() as IUser
+    }
+    return null
+  } catch (error) {
+    console.error('Error fetching user:', error)
+    throw error
+  }
+}
+
 
 export function isUserActive(user: any): boolean {
   return user?.isActive === true;

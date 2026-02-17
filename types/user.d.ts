@@ -76,6 +76,8 @@ interface ICourse {
   id?: string;
   instructorId?: string;
   instructorName?: string;
+  instructorAvatar?: string;
+  code?:string;
   title?: string;
   description?: string;
   category?: string;
@@ -109,7 +111,7 @@ interface ICourse {
   currentChapter?: IChapter | null;
   currentSection?: ISection | null;
   currentVideo?: ILearningMaterial | null;
-  isApproved:boolean;
+  isApproved?:boolean;
 }
 interface IEnrollment {
   userId: string;
@@ -350,11 +352,11 @@ interface ITopicPerformance {
 }
 
 interface IRecentActivity {
-  id: string
-  type: 'enrollment' | 'completion' | 'review' | 'question'
-  student: string
-  course: string
-  time: string
+  id?: string
+  type?: 'enrollment' | 'completion' | 'review' | 'question'
+  student?: string
+  course?: string
+  time?: string
   rating?: number
 }
 

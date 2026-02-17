@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
-import { db, auth } from '@/lib/firebaseConfig'
+import { db, auth } from '@/lib/firebase-services/firebaseConfig'
 import { useAuth } from '@/context/AuthContext'
 import { useRouter } from 'next/navigation'
 

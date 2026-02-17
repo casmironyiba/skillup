@@ -1,4 +1,4 @@
-import {useAuth} from '@/context/AuthContext'
+import { useAuth } from '@/context/AuthContext'
 import { usePathname } from "next/navigation";
 import React from "react";
 import {
@@ -23,10 +23,11 @@ import Loading from "./Loading";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import {DashboardLogoutButton} from './ui/button';
+import { DashboardLogoutButton } from './ui/button';
+import { Notifications, Report } from '@mui/icons-material';
 
 const AppSidebar = () => {
-  const { user, loading,userType } = useAuth();
+  const { user, loading, userType } = useAuth();
   const pathname = usePathname();
   const { toggleSidebar } = useSidebar();
 
@@ -38,6 +39,8 @@ const AppSidebar = () => {
       // { icon: User, label: "Profile", href: "/admin/profile" },
       { icon: Settings, label: "Settings", href: "/admin/settings" },
       { icon: User, label: "Users Management", href: "/admin/usermanagements" },
+      { icon: Notifications, label: "Send Notifications", href: "/admin/send-notifications" },
+      { icon: Report, label: "User Reports", href: "/admin/user-reports" },
     ],
     instructor: [
       { icon: User, label: "Dashboard", href: "/instructor/dashboard" },
@@ -45,6 +48,8 @@ const AppSidebar = () => {
       { icon: DollarSign, label: "Billing", href: "/instructor/billing" },
       // { icon: User, label: "Profile", href: "/instructor/profile" },
       { icon: Settings, label: "Settings", href: "/instructor/settings" },
+      { icon: Notifications, label: "Send Notifications", href: "/instructor/send-notifications" },
+      { icon: Report, label: "Student Reports", href: "/instructor/student-reports" },
     ],
     student: [
       { icon: User, label: "Dashboard", href: "/student/dashboard" },
@@ -52,6 +57,7 @@ const AppSidebar = () => {
       { icon: Briefcase, label: "Billing", href: "/student/billing" },
       // { icon: User, label: "Profile", href: "/student/profile" },
       { icon: Settings, label: "Settings", href: "/student/settings" },
+      { icon: Report, label: "Student Feedback", href: "/student/student-feedback" },
     ],
   };
 
@@ -59,7 +65,7 @@ const AppSidebar = () => {
   if (!user) return <div>User not found</div>;
 
   const role =
-    (userType as "student" | "instructor") || "student";
+    (userType as "student" | "instructor" | "admin") || "student";
   const currentNavLinks = navLinks[role];
   // console.log(currentNavLinks)
 
@@ -143,7 +149,7 @@ const AppSidebar = () => {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild>
-              <DashboardLogoutButton className=''/>
+              <DashboardLogoutButton />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

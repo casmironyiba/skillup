@@ -1,7 +1,7 @@
 // app/emailverify/page.tsx
 'use client';
 import { useState, useEffect } from 'react';
-import { sendEmailVerification } from 'firebase/auth';
+import { sendEmailVerification, User } from 'firebase/auth';
 import { auth } from '@/lib/firebase-services/firebaseConfig';
 import { useAuth } from '@/context/AuthContext'; // Update path as needed
 
@@ -20,8 +20,8 @@ export default function EmailVerifyPage() {
     // Listen for verification status changes
     const checkInterval = setInterval(async () => {
       try {
-        await user.reload();
-        if (user.emailVerified) {
+        await (user as User).reload();
+        if ((user as User).emailVerified) {
           console.log('EmailVerify - Email verified detected, AuthProvider will handle redirect');
           clearInterval(checkInterval);
         }
@@ -34,11 +34,11 @@ export default function EmailVerifyPage() {
   }, [user]);
 
   const handleResend = async () => {
-    if (!user || user.emailVerified) return;
+    if (!user || (user as User).emailVerified) return;
     
     try {
       setError('');
-      await sendEmailVerification(user);
+      await sendEmailVerification(user as User);
       setEmailSent(true);
       console.log('EmailVerify - Verification email sent');
       
@@ -58,9 +58,9 @@ export default function EmailVerifyPage() {
       setChecking(true);
       
       console.log('EmailVerify - Manual verification check started');
-      await user.reload();
+      await (user as User).reload();
       
-      if (user.emailVerified) {
+      if ((user as User).emailVerified) {
         console.log('EmailVerify - Manual check: Email verified, AuthProvider will redirect');
         // AuthProvider's auto-check will handle the redirect
       } else {
@@ -86,7 +86,7 @@ export default function EmailVerifyPage() {
   // AuthProvider handles loading states and redirects
   if (loading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-900">
+      <div className="w-full min-h-screen flex items-center justify-center bg-gray-900">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mb-4"></div>
           <p className="text-white">Loading...</p>

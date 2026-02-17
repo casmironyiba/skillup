@@ -32,7 +32,7 @@ interface IComment {
   likes?: number
 }
 
-interface Reports {
+interface IReports {
   readonly uid: string
   id?: string
   email: string | null
