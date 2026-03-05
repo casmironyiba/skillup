@@ -304,7 +304,7 @@ export default function StudentFeedbackForm({
                           initial={{ opacity: 0, y: -10 }}
                           animate={{ opacity: 1, y: 0 }}
                           exit={{ opacity: 0, y: -10 }}
-                          className="absolute z-50 mt-2 w-full bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden"
+                          className="absolute z-50 mt-2 w-full bg-red-500 rounded-xl shadow-2xl border border-slate-200 overflow-hidden"
                         >
                           {enrolledCourses.map((course) => (
                             <button
@@ -517,9 +517,9 @@ export default function StudentFeedbackForm({
                     initial={{ opacity: 0, scale: 0.9 }}
                     animate={{ opacity: 1, scale: 1 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-6"
+                    className="fixed inset-0 bg-grey-500 backdrop-blur-sm z-50 flex items-center justify-center p-6"
                   >
-                    <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md text-center">
+                    <div className="bg-white-50 rounded-2xl shadow-2xl p-8 max-w-md text-center">
                       <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
                         <CheckCircle2 className="w-10 h-10 text-emerald-600" />
                       </div>

@@ -83,12 +83,6 @@ const StudentDashboard = () => {
           scroll: false,
         }
       );
-
-
-      // router.push(
-      //   `/student/courses/${course.id}/chapters/${firstChapter.id}/sections/${firstSection.id}`,
-      //   { scroll: false }
-      // );
     } else {
       router.push(`/student/courses/${course.id}`, { scroll: false });
     }
@@ -171,8 +165,6 @@ const StudentDashboard = () => {
               { id: 'overview', label: 'Overview', icon: TrendingUp },
               { id: 'courses', label: 'My Courses', icon: BookOpen },
               { id: 'progress', label: 'Progress', icon: Target },
-              { id: 'achievements', label: 'Achievements', icon: Award },
-              { id: 'calendar', label: 'Schedule', icon: Calendar }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -378,35 +370,11 @@ const StudentDashboard = () => {
             {/* Progress Overview */}
             {enrolledCourses?.map((course, index) => (
               <div key={index} className="">
-                <CourseProgress userId={user?.uid as string} courseId={course.id as string} />
+                <CourseProgress  />
               </div>
             ))}
           </div>
         )}
-        {activeTab === 'achievements' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-              <h3 className="text-lg font-semibold text-gray-900 mb-6">Recent Achievements</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {recentActivity.map(activity => (
-                  <div key={activity.id} className="border border-gray-200 rounded-lg p-4">
-                    <div className="flex items-center gap-3">
-                      <div className="p-3 bg-yellow-100 rounded-full">
-                        <Trophy size={24} className="text-yellow-600" />
-                      </div>
-                      <div className="flex-1">
-                        <h4 className="font-semibold text-gray-900">{activity.type.replace('_', ' ')}</h4>
-                        <p className="text-sm text-gray-600">{activity.courseTitle}</p>
-                        <p className="text-xs text-gray-500 mt-1">{activity.time}</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* Quick Actions */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Quick Actions</h3>
@@ -438,63 +406,3 @@ const StudentDashboard = () => {
 
 export default StudentDashboard
 
-// <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-//               <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-//                 <div className="flex items-center gap-3 mb-4">
-//                   <div className="p-3 bg-blue-100 rounded-full">
-//                     <Target size={24} className="text-blue-600" />
-//                   </div>
-//                   <div>
-//                     <p className="text-sm text-gray-600">Overall Progress</p>
-//                     <p className="text-2xl font-bold text-gray-900">{metrics?.averageProgress}%</p>
-//                   </div>
-//                 </div>
-//               </div>
-//               <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-//                 <div className="flex items-center gap-3 mb-4">
-//                   <div className="p-3 bg-green-100 rounded-full">
-//                     <Trophy size={24} className="text-green-600" />
-//                   </div>
-//                   <div>
-//                     <p className="text-sm text-gray-600">Longest Streak</p>
-//                     <p className="text-2xl font-bold text-gray-900">{metrics?.longestStreak} days</p>
-//                   </div>
-//                 </div>
-//               </div>
-//               <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-//                 <div className="flex items-center gap-3 mb-4">
-//                   <div className="p-3 bg-purple-100 rounded-full">
-//                     <Clock size={24} className="text-purple-600" />
-//                   </div>
-//                   <div>
-//                     <p className="text-sm text-gray-600">Total Hours</p>
-//                     <p className="text-2xl font-bold text-gray-900">{metrics?.totalLearningHours}h</p>
-//                   </div>
-//                 </div>
-//               </div>
-//             </div>
-//
-//             {/* Course Progress Details */}
-//             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-//               <h3 className="text-lg font-semibold text-gray-900 mb-6">Course Progress Breakdown</h3>
-//               <div className="space-y-4">
-//                 {courseProgress.map((course) => (
-//                   <div key={course.courseId} className="border border-gray-200 rounded-lg p-4">
-//                     <div className="flex items-center justify-between mb-2">
-//                       <h4 className="font-semibold text-gray-900">{course.courseTitle}</h4>
-//                       <span className="text-sm font-medium text-gray-600">{course.progress}%</span>
-//                     </div>
-//                     <div className="w-full bg-gray-200 rounded-full h-3 mb-2">
-//                       <div
-//                         className="bg-gradient-to-r from-blue-500 to-blue-600 h-3 rounded-full transition-all"
-//                         style={{ width: `${course.progress}%` }}
-//                       ></div>
-//                     </div>
-//                     <p className="text-sm text-gray-600">{course.category}</p>
-//                   </div>
-//                 ))}
-//               </div>
-//             </div>
-//           </div>
-//         )}
-//
