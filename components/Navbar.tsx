@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { Bell, BookOpen, Search, LogOut, User, Settings, ChevronDown } from 'lucide-react'
 import { SidebarTrigger } from '@/components/ui/sidebar'
-import Notifications from "@/components/Notifications";
+import NotificationBell from "@/components/NotificationBell";
 import { cn, getInitial } from '@/lib/utils'
 import { useAuth } from '@/context/AuthContext'
 import { capitalize } from '@/lib/utils'
@@ -94,7 +94,7 @@ const NavBar = ({ isCoursePage }: { isCoursePage: boolean }) => {
 
             {/* Notifications */}
             <div className="animate-[fadeIn_0.8s_ease-out]">
-              <Notifications />
+              <NotificationBell />
             </div>
 
             {/* Authentication Section */}

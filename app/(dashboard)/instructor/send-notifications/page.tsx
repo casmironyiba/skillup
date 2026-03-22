@@ -1,14 +1,15 @@
-'use client'
+'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Bell, X, Send, Users, GraduationCap, BookOpen, CheckCircle, AlertCircle, Loader2, User } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Bell, X, Send, Users, GraduationCap, BookOpen,
+  CheckCircle, AlertCircle, Loader2, User,
+} from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
 import {
   collection,
   getDocs,
-  getDoc,
-  doc as firestoreDoc,
   query,
   where,
   orderBy,
@@ -16,308 +17,276 @@ import {
   serverTimestamp,
   writeBatch,
   doc,
-  addDoc
+  addDoc,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase-services/firebaseConfig';
 import { ICourse } from '@/types/user';
 
-interface CourseWithStudents extends ICourse {
-  students: any[];
+// ─────────────────────────────────────────────
+// Types
+// ─────────────────────────────────────────────
+
+interface EnrolledStudent {
+  userId: string;
+  studentName?: string;
+  studentEmail?: string;
 }
+
+interface CourseWithStudents extends ICourse {
+  enrolledStudents: EnrolledStudent[];
+}
+
+interface FormData {
+  title: string;
+  message: string;
+  priority: 'low' | 'normal' | 'high' | 'urgent';
+  courseId: string;
+}
+
+interface AlertState {
+  type: 'success' | 'error';
+  message: string;
+}
+
+const INITIAL_FORM: FormData = {
+  title: '',
+  message: '',
+  priority: 'normal',
+  courseId: '',
+};
+
+const BATCH_SIZE = 499; // Firestore max is 500 ops per batch
+
+// ─────────────────────────────────────────────
+// Component
+// ─────────────────────────────────────────────
 
 export default function InstructorNotificationDashboard() {
   const { userData, loading: authLoading, userType } = useAuth();
   const router = useRouter();
 
+  // ─── State ───────────────────────────────────
+
   const [loading, setLoading] = useState(false);
+  const [dataLoading, setDataLoading] = useState(true);
   const [logs, setLogs] = useState<any[]>([]);
   const [courses, setCourses] = useState<CourseWithStudents[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [notificationType, setNotificationType] = useState<'course' | 'individual'>('course');
   const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
-  const [availableStudents, setAvailableStudents] = useState<any[]>([]);
-  const [formData, setFormData] = useState({
-    title: '',
-    message: '',
-    priority: 'normal',
-    courseId: '',
-  });
-  const [alert, setAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [formData, setFormData] = useState<FormData>(INITIAL_FORM);
+  const [alert, setAlert] = useState<AlertState | null>(null);
+
+  // ─── Derived ─────────────────────────────────
+
+  const selectedCourse = courses.find(c => c.id === formData.courseId) ?? null;
+  const availableStudents: EnrolledStudent[] = selectedCourse?.enrolledStudents ?? [];
+  const totalStudents = courses.reduce((sum, c) => sum + (c.enrolledStudents?.length ?? 0), 0);
+
+  // ─── Auth guard ───────────────────────────────
 
   useEffect(() => {
     if (!authLoading && userType !== 'instructor') {
-      router.push('/instructor/dashboard');
+      // FIX: redirect away from instructor area, not back to same page
+      router.push('/dashboard');
     }
-  }, [authLoading, userData, router, userType]);
+  }, [authLoading, userType, router]);
+
+  // ─── Load data ────────────────────────────────
+
+  const loadData = useCallback(async () => {
+    if (!userData?.uid) return;
+    setDataLoading(true);
+
+    try {
+      // Load instructor's courses
+      const coursesSnapshot = await getDocs(
+        query(collection(db, 'courses'), where('instructorId', '==', userData.uid))
+      );
+
+      const coursesData: CourseWithStudents[] = coursesSnapshot.docs.map(docSnap => ({
+        id: docSnap.id,
+        ...(docSnap.data() as ICourse),
+        enrolledStudents: (docSnap.data().enrolledStudents ?? []) as EnrolledStudent[],
+      }));
+
+      setCourses(coursesData);
+
+      // FIX: Store instructor logs in a flat 'instructorNotifications' collection
+      // instead of a subcollection path (notifications/system/instructorNotifications)
+      // which is inconsistent with the rest of the notification architecture
+      const logsSnapshot = await getDocs(
+        query(
+          collection(db, 'instructorNotifications'),
+          where('createdBy', '==', userData.uid),
+          orderBy('createdAt', 'desc'),
+          limit(50)
+        )
+      );
+
+      setLogs(
+        logsSnapshot.docs.map(docSnap => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+          createdAt: docSnap.data().createdAt?.toDate?.() ?? new Date(),
+        }))
+      );
+    } catch (error) {
+      console.error('Error loading data:', error);
+      showAlert('error', 'Failed to load data');
+    } finally {
+      setDataLoading(false);
+    }
+  }, [userData?.uid]);
 
   useEffect(() => {
     if (userType === 'instructor' && userData?.uid) {
       loadData();
     }
-  }, [userData, userType]);
+  }, [userData?.uid, userType, loadData]);
 
-  // Update available students when course changes
+  // ─── Reset student selection when course changes ──
+
   useEffect(() => {
-    if (formData.courseId) {
-      const selectedCourse = courses.find(c => c.id === formData.courseId);
-      setAvailableStudents(selectedCourse?.enrolledStudents || []);
-      setSelectedStudents([]); // Reset selection when course changes
-    } else {
-      setAvailableStudents([]);
-      setSelectedStudents([]);
-    }
-  }, [formData.courseId, courses]);
+    setSelectedStudents([]);
+  }, [formData.courseId]);
 
-  const loadData = async () => {
-    if (!userData?.uid) return;
+  // ─── Helpers ─────────────────────────────────
 
-    try {
-      // Load courses
-      const coursesRef = collection(db, 'courses');
-      const coursesQuery = query(coursesRef, where('instructorId', '==', userData.uid));
-      const coursesSnapshot = await getDocs(coursesQuery);
-      const coursesData = coursesSnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as ICourse[];
+  const showAlert = (type: 'success' | 'error', message: string, autoDismiss = true) => {
+    setAlert({ type, message });
+    if (autoDismiss) setTimeout(() => setAlert(null), type === 'error' ? 5000 : 3000);
+  };
 
-      console.log('Courses loaded:', coursesData.length);
+  const resetModal = () => {
+    setFormData(INITIAL_FORM);
+    setSelectedStudents([]);
+    setNotificationType('course');
+    setAlert(null);
+  };
 
-      // The courses already have enrolledStudents array in them
-      const coursesWithStudents: CourseWithStudents[] = coursesData.map(course => {
-        const enrolledStudents = course.enrolledStudents || [];
-        
-        console.log(`Course "${course.title}" has ${enrolledStudents.length} students enrolled`);
-        
-        return {
-          ...course,
-          students: enrolledStudents
-        };
-      });
-
-      setCourses(coursesWithStudents);
-
-      // Load notification logs
-      const instructorNotifRef = collection(db, 'notifications', 'system', 'instructorNotifications');
-      const logsQuery = query(
-        instructorNotifRef,
-        where('createdBy', '==', userData.uid),
-        orderBy('createdAt', 'desc'),
-        limit(50)
-      );
-      const logsSnapshot = await getDocs(logsQuery);
-      const logsData = logsSnapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        createdAt: doc.data().createdAt?.toDate?.() || new Date(),
-      }));
-      
-      setLogs(logsData);
-    } catch (error) {
-      console.error('Error loading data:', error);
-      setAlert({ type: 'error', message: 'Failed to load data' });
-    }
+  const handleCloseModal = () => {
+    setIsOpen(false);
+    resetModal();
   };
 
   const handleStudentToggle = (studentId: string) => {
-    setSelectedStudents(prev => {
-      if (prev.includes(studentId)) {
-        return prev.filter(id => id !== studentId);
-      } else {
-        return [...prev, studentId];
-      }
-    });
+    setSelectedStudents(prev =>
+      prev.includes(studentId) ? prev.filter(id => id !== studentId) : [...prev, studentId]
+    );
   };
 
   const handleSelectAll = () => {
-    if (selectedStudents.length === availableStudents.length) {
-      setSelectedStudents([]);
-    } else {
-      setSelectedStudents(availableStudents.map(s => s.userId));
-    }
-  };
-
-  const handleSubmit = async (e?: React.MouseEvent<HTMLButtonElement>) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-
-    console.log('Submit clicked with data:', formData);
-
-    // Validation
-    if (!formData.title?.trim()) {
-      setAlert({ type: 'error', message: 'Please enter a title' });
-      setTimeout(() => setAlert(null), 3000);
-      return;
-    }
-
-    if (!formData.message?.trim()) {
-      setAlert({ type: 'error', message: 'Please enter a message' });
-      setTimeout(() => setAlert(null), 3000);
-      return;
-    }
-
-    if (!formData.courseId) {
-      setAlert({ type: 'error', message: 'Please select a course' });
-      setTimeout(() => setAlert(null), 3000);
-      return;
-    }
-
-    setLoading(true);
-    setAlert(null);
-
-    try {
-      // Find the selected course
-      const selectedCourse = courses.find(course => course.id === formData.courseId);
-      
-      console.log('Selected course:', selectedCourse);
-      
-      if (!selectedCourse) {
-        setAlert({ type: 'error', message: 'Course not found' });
-        setLoading(false);
-        setTimeout(() => setAlert(null), 3000);
-        return;
-      }
-
-      // Determine which students to notify
-      let studentsData;
-      let recipientType;
-
-      if (notificationType === 'individual') {
-        // Individual student notification
-        if (selectedStudents.length === 0) {
-          setAlert({ type: 'error', message: 'Please select at least one student' });
-          setLoading(false);
-          setTimeout(() => setAlert(null), 3000);
-          return;
-        }
-        studentsData = (selectedCourse.enrolledStudents || []).filter(
-          student => selectedStudents.includes(student.userId)
-        );
-        recipientType = 'selected-students';
-      } else {
-        // Course-wide notification
-        studentsData = selectedCourse.enrolledStudents || [];
-        recipientType = 'course-students';
-        
-        if (studentsData.length === 0) {
-          setAlert({ type: 'error', message: 'No students enrolled in this course' });
-          setLoading(false);
-          setTimeout(() => setAlert(null), 3000);
-          return;
-        }
-      }
-
-      console.log('Students to notify:', studentsData.length);
-      console.log('Student details:', studentsData.map(s => ({
-        id: s.userId,
-        name: s.studentName,
-        email: s.studentEmail
-      })));
-
-      console.log('Creating notifications...');
-
-      // Step 1: Create instructor notification log
-      const instructorNotifRef = collection(db, 'notifications', 'system', 'instructorNotifications');
-      const instructorNotifDoc = await addDoc(instructorNotifRef, {
-        title: formData.title.trim(),
-        message: formData.message.trim(),
-        recipientType: recipientType,
-        courseId: formData.courseId,
-        courseName: selectedCourse.title || '',
-        courseCode: selectedCourse.id || '',
-        priority: formData.priority,
-        recipientCount: studentsData.length,
-        recipientIds: studentsData.map(s => s.userId),
-        selectedStudents: notificationType === 'individual' ? selectedStudents : null,
-        createdAt: serverTimestamp(),
-        createdBy: userData?.uid,
-        createdByName: userData?.name || 'Instructor',
-        createdByRole: 'instructor',
-      });
-
-      console.log('Instructor notification created:', instructorNotifDoc.id);
-
-      // Step 2: Create individual notifications for each student
-      const batch = writeBatch(db);
-
-      studentsData.forEach(student => {
-        const notificationRef = doc(collection(db, 'userNotifications'));
-        batch.set(notificationRef, {
-          userId: student.userId,
-          type: 'instructor',
-          sourceId: instructorNotifDoc.id,
-          title: formData.title.trim(),
-          message: formData.message.trim(),
-          recipientType: recipientType,
-          courseId: formData.courseId,
-          courseName: selectedCourse.title || '',
-          courseCode: selectedCourse.id || '',
-          priority: formData.priority,
-          isRead: false,
-          createdAt: serverTimestamp(),
-          createdBy: userData?.uid,
-          createdByName: userData?.name || 'Instructor',
-          createdByRole: 'instructor',
-        });
-      });
-
-      console.log('Committing batch...');
-
-      await batch.commit();
-
-      console.log('Batch committed successfully!');
-
-      setAlert({ 
-        type: 'success', 
-        message: `Notification sent to ${studentsData.length} student${studentsData.length !== 1 ? 's' : ''}` 
-      });
-
-      // Reset form
-      setFormData({
-        title: '',
-        message: '',
-        priority: 'normal',
-        courseId: ''
-      });
-      setSelectedStudents([]);
-      setNotificationType('course');
-
-      // Close modal after a brief delay
-      setTimeout(() => {
-        setIsOpen(false);
-        setAlert(null);
-      }, 2000);
-
-      // Reload data
-      await loadData();
-
-    } catch (error: any) {
-      console.error('Error sending notification:', error);
-      setAlert({
-        type: 'error',
-        message: `Failed to send notification: ${error.message || 'Unknown error'}`
-      });
-      setTimeout(() => setAlert(null), 5000);
-    } finally {
-      setLoading(false);
-    }
+    setSelectedStudents(
+      selectedStudents.length === availableStudents.length
+        ? []
+        : availableStudents.map(s => s.userId)
+    );
   };
 
   const getPriorityColor = (priority: string) => {
-    const colors = {
+    const map: Record<string, string> = {
       low: 'bg-gray-100 text-gray-700',
       normal: 'bg-blue-100 text-blue-700',
       high: 'bg-orange-100 text-orange-700',
       urgent: 'bg-red-100 text-red-700',
     };
-    return colors[priority as keyof typeof colors] || colors.normal;
+    return map[priority] ?? map.normal;
   };
 
-  const totalStudents = courses.reduce((sum, course) => {
-    return sum + (course.students?.length || 0);
-  }, 0);
+  // ─── Submit ───────────────────────────────────
+
+  const handleSubmit = async () => {
+    // Validation
+    if (!formData.title.trim()) return showAlert('error', 'Please enter a title');
+    if (!formData.message.trim()) return showAlert('error', 'Please enter a message');
+    if (!formData.courseId) return showAlert('error', 'Please select a course');
+    if (!selectedCourse) return showAlert('error', 'Course not found');
+
+    if (notificationType === 'individual' && selectedStudents.length === 0) {
+      return showAlert('error', 'Please select at least one student');
+    }
+
+    // Determine target students
+    const allEnrolled = selectedCourse.enrolledStudents ?? [];
+
+    if (allEnrolled.length === 0) {
+      return showAlert('error', 'No students enrolled in this course');
+    }
+
+    const studentsToNotify: EnrolledStudent[] =
+      notificationType === 'individual'
+        ? allEnrolled.filter(s => selectedStudents.includes(s.userId))
+        : allEnrolled;
+
+    const recipientType = notificationType === 'individual' ? 'selected-students' : 'course-students';
+
+    setLoading(true);
+    setAlert(null);
+
+    try {
+      // Step 1: Create instructor notification log in flat 'instructorNotifications' collection
+      const logRef = await addDoc(collection(db, 'instructorNotifications'), {
+        title: formData.title.trim(),
+        message: formData.message.trim(),
+        recipientType,
+        courseId: formData.courseId,
+        courseName: selectedCourse.title ?? '',
+        priority: formData.priority,
+        recipientCount: studentsToNotify.length,
+        recipientIds: studentsToNotify.map(s => s.userId),
+        selectedStudents: notificationType === 'individual' ? selectedStudents : null,
+        createdAt: serverTimestamp(),
+        createdBy: userData?.uid,
+        createdByName: userData?.name ?? 'Instructor',
+        createdByRole: 'instructor',
+      });
+
+      // Step 2: Write user notifications in batches of 499
+      // FIX: Guard against Firestore's 500-op batch limit for large courses
+      for (let i = 0; i < studentsToNotify.length; i += BATCH_SIZE) {
+        const batch = writeBatch(db);
+        const chunk = studentsToNotify.slice(i, i + BATCH_SIZE);
+
+        chunk.forEach(student => {
+          const notifRef = doc(collection(db, 'userNotifications'));
+          batch.set(notifRef, {
+            userId: student.userId,
+            type: 'instructor',
+            sourceId: logRef.id,
+            title: formData.title.trim(),
+            message: formData.message.trim(),
+            recipientType,
+            courseId: formData.courseId,
+            courseName: selectedCourse.title ?? '',
+            priority: formData.priority,
+            isRead: false,
+            createdAt: serverTimestamp(),
+            createdBy: userData?.uid,
+            createdByName: userData?.name ?? 'Instructor',
+            createdByRole: 'instructor',
+          });
+        });
+
+        await batch.commit();
+      }
+
+      showAlert('success', `Notification sent to ${studentsToNotify.length} student${studentsToNotify.length !== 1 ? 's' : ''}`, false);
+
+      // Close modal after brief delay, then reload logs
+      setTimeout(async () => {
+        handleCloseModal();
+        await loadData();
+      }, 1800);
+    } catch (error: any) {
+      console.error('Error sending notification:', error);
+      showAlert('error', `Failed to send: ${error.message ?? 'Unknown error'}`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ─── Guards ───────────────────────────────────
 
   if (authLoading) {
     return (
@@ -327,13 +296,15 @@ export default function InstructorNotificationDashboard() {
     );
   }
 
-  if (userType !== 'instructor') {
-    return null;
-  }
+  if (userType !== 'instructor') return null;
+
+  // ─── Render ───────────────────────────────────
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-blue-50 p-6">
       <div className="max-w-6xl mx-auto">
+
+        {/* Header */}
         <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
           <div className="flex items-center justify-between">
             <div>
@@ -356,69 +327,61 @@ export default function InstructorNotificationDashboard() {
           </div>
         </div>
 
-        {alert && (
-          <div className={`mb-6 p-4 rounded-lg flex items-center gap-3 ${alert.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'
-            }`}>
+        {/* Page-level alert */}
+        {alert && !isOpen && (
+          <div className={`mb-6 p-4 rounded-lg flex items-center gap-3 ${
+            alert.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'
+          }`}>
             {alert.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
             <span>{alert.message}</span>
           </div>
         )}
 
+        {/* Stats */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-          <div className="bg-white rounded-xl shadow p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-gray-600 text-sm">Notifications Sent</p>
-                <p className="text-3xl font-bold text-gray-900 mt-1">{logs.length}</p>
-              </div>
-              <div className="bg-blue-100 p-3 rounded-lg">
-                <Send className="w-6 h-6 text-blue-600" />
-              </div>
-            </div>
-          </div>
-          <div className="bg-white rounded-xl shadow p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-gray-600 text-sm">My Courses</p>
-                <p className="text-3xl font-bold text-gray-900 mt-1">{courses.length}</p>
-              </div>
-              <div className="bg-green-100 p-3 rounded-lg">
-                <BookOpen className="w-6 h-6 text-green-600" />
+          {[
+            { label: 'Notifications Sent', value: logs.length, icon: Send, color: 'blue' },
+            { label: 'My Courses', value: courses.length, icon: BookOpen, color: 'green' },
+            { label: 'Total Students', value: totalStudents, icon: GraduationCap, color: 'purple' },
+          ].map(({ label, value, icon: Icon, color }) => (
+            <div key={label} className="bg-white rounded-xl shadow p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-gray-600 text-sm">{label}</p>
+                  <p className="text-3xl font-bold text-gray-900 mt-1">{value}</p>
+                </div>
+                <div className={`bg-${color}-100 p-3 rounded-lg`}>
+                  <Icon className={`w-6 h-6 text-${color}-600`} />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="bg-white rounded-xl shadow p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-gray-600 text-sm">Total Students</p>
-                <p className="text-3xl font-bold text-gray-900 mt-1">{totalStudents}</p>
-              </div>
-              <div className="bg-purple-100 p-3 rounded-lg">
-                <GraduationCap className="w-6 h-6 text-purple-600" />
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
 
+        {/* Courses grid */}
         <div className="bg-white rounded-xl shadow-lg p-6 mb-6">
           <h2 className="text-xl font-bold text-gray-900 mb-4">My Courses</h2>
-          {courses.length === 0 ? (
+          {dataLoading ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="w-8 h-8 animate-spin text-green-600" />
+            </div>
+          ) : courses.length === 0 ? (
             <div className="text-center py-8 text-gray-500">
               <BookOpen className="w-10 h-10 mx-auto mb-2 opacity-50" />
               <p>No courses assigned yet</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {courses.map((course) => (
+              {courses.map(course => (
                 <div key={course.id} className="border border-gray-200 rounded-lg p-4 hover:border-green-300 transition-colors">
                   <div className="flex items-center gap-3 mb-2">
                     <BookOpen className="w-5 h-5 text-green-600" />
                     <h3 className="font-semibold text-gray-900">{course.title}</h3>
                   </div>
-                  <p className="text-gray-600 text-sm mb-2">{course.description || 'No description available'}</p>
+                  <p className="text-gray-600 text-sm mb-2">{course.description ?? 'No description available'}</p>
                   <div className="flex items-center gap-2 text-sm text-gray-500">
                     <GraduationCap className="w-4 h-4" />
-                    <span>{course.students?.length || 0} students enrolled</span>
+                    <span>{course.enrolledStudents?.length ?? 0} students enrolled</span>
                   </div>
                 </div>
               ))}
@@ -426,6 +389,7 @@ export default function InstructorNotificationDashboard() {
           )}
         </div>
 
+        {/* Notification logs */}
         <div className="bg-white rounded-xl shadow-lg p-6">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-xl font-bold text-gray-900">Recent Notifications</h2>
@@ -440,11 +404,11 @@ export default function InstructorNotificationDashboard() {
             </div>
           ) : (
             <div className="space-y-4">
-              {logs.map((notif: any) => {
+              {logs.map(notif => {
                 const course = courses.find(c => c.id === notif.courseId);
                 return (
                   <div key={notif.id} className="border border-gray-200 rounded-lg p-4 hover:border-green-300 transition-colors">
-                    <div className="flex items-center gap-3 mb-2">
+                    <div className="flex items-center gap-3 mb-2 flex-wrap">
                       <h3 className="font-semibold text-gray-900">{notif.title}</h3>
                       <span className={`px-2 py-1 rounded text-xs font-medium ${getPriorityColor(notif.priority)}`}>
                         {notif.priority}
@@ -473,104 +437,88 @@ export default function InstructorNotificationDashboard() {
           )}
         </div>
 
+        {/* ── Send Notification Modal ── */}
         {isOpen && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-light rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+            {/* FIX: bg-light → bg-white (bg-light is not a valid Tailwind class) */}
+            <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+
+              {/* Modal header */}
               <div className="p-6 border-b border-gray-200 flex items-center justify-between">
                 <h2 className="text-2xl font-bold text-gray-900">Send Notification</h2>
-                <button
-                  onClick={() => {
-                    setIsOpen(false);
-                    setNotificationType('course');
-                    setSelectedStudents([]);
-                  }}
-                  className="text-gray-400 hover:text-gray-600"
-                  type="button"
-                >
+                <button onClick={handleCloseModal} type="button" className="text-gray-400 hover:text-gray-600">
                   <X className="w-6 h-6" />
                 </button>
               </div>
 
               <div className="p-6 space-y-6">
+
+                {/* Modal-level alert */}
                 {alert && (
-                  <div className={`p-4 rounded-lg flex items-center gap-3 ${alert.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'
-                    }`}>
+                  <div className={`p-4 rounded-lg flex items-center gap-3 ${
+                    alert.type === 'success' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'
+                  }`}>
                     {alert.type === 'success' ? <CheckCircle className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
                     <span>{alert.message}</span>
                   </div>
                 )}
 
-                {/* Notification Type Selector */}
+                {/* Notification type */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Notification Type <span className="text-red-500">*</span>
                   </label>
                   <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotificationType('course');
-                        setSelectedStudents([]);
-                      }}
-                      className={`p-4 border-2 rounded-lg transition-all ${
-                        notificationType === 'course'
-                          ? 'border-green-600 bg-green-50'
-                          : 'border-gray-200 hover:border-gray-300'
-                      }`}
-                      disabled={loading}
-                    >
-                      <Users className={`w-6 h-6 mx-auto mb-2 ${notificationType === 'course' ? 'text-green-600' : 'text-gray-400'}`} />
-                      <p className={`font-medium ${notificationType === 'course' ? 'text-green-900' : 'text-gray-700'}`}>
-                        All Students
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">Send to entire course</p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNotificationType('individual')}
-                      className={`p-4 border-2 rounded-lg transition-all ${
-                        notificationType === 'individual'
-                          ? 'border-green-600 bg-green-50'
-                          : 'border-gray-200 hover:border-gray-300'
-                      }`}
-                      disabled={loading}
-                    >
-                      <User className={`w-6 h-6 mx-auto mb-2 ${notificationType === 'individual' ? 'text-green-600' : 'text-gray-400'}`} />
-                      <p className={`font-medium ${notificationType === 'individual' ? 'text-green-900' : 'text-gray-700'}`}>
-                        Specific Students
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">Choose individuals</p>
-                    </button>
+                    {([
+                      { value: 'course', icon: Users, label: 'All Students', sub: 'Send to entire course' },
+                      { value: 'individual', icon: User, label: 'Specific Students', sub: 'Choose individuals' },
+                    ] as const).map(({ value, icon: Icon, label, sub }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => {
+                          setNotificationType(value);
+                          setSelectedStudents([]);
+                        }}
+                        className={`p-4 border-2 rounded-lg transition-all ${
+                          notificationType === value
+                            ? 'border-green-600 bg-green-50'
+                            : 'border-gray-200 hover:border-gray-300'
+                        }`}
+                      >
+                        <Icon className={`w-6 h-6 mx-auto mb-2 ${notificationType === value ? 'text-green-600' : 'text-gray-400'}`} />
+                        <p className={`font-medium ${notificationType === value ? 'text-green-900' : 'text-gray-700'}`}>{label}</p>
+                        <p className="text-xs text-gray-500 mt-1">{sub}</p>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
+                {/* Course select */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Select Course <span className="text-red-500">*</span>
                   </label>
                   <select
                     value={formData.courseId}
-                    onChange={(e) => setFormData({ ...formData, courseId: e.target.value })}
+                    onChange={e => setFormData(prev => ({ ...prev, courseId: e.target.value }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     disabled={loading}
                   >
                     <option value="">Select a course...</option>
-                    {courses.map((course) => {
-                      const studentCount = course.enrolledStudents?.length || 0;
+                    {courses.map(course => {
+                      const count = course.enrolledStudents?.length ?? 0;
                       return (
-                        <option 
-                          key={course.id} 
-                          value={course.id}
-                          disabled={studentCount === 0}
-                        >
-                          {course.title} ({studentCount} students) {studentCount === 0 ? '- No students' : ''}
+                        <option key={course.id} value={course.id} disabled={count === 0}>
+                          {course.title} ({count} student{count !== 1 ? 's' : ''}){count === 0 ? ' — No students' : ''}
                         </option>
                       );
                     })}
                   </select>
                 </div>
 
-                {/* Student Selection (only for individual notifications) */}
+                {/* Student multi-select (individual mode only) */}
                 {notificationType === 'individual' && formData.courseId && availableStudents.length > 0 && (
                   <div>
                     <div className="flex items-center justify-between mb-2">
@@ -580,14 +528,14 @@ export default function InstructorNotificationDashboard() {
                       <button
                         type="button"
                         onClick={handleSelectAll}
-                        className="text-sm text-green-600 hover:text-green-700 font-medium"
                         disabled={loading}
+                        className="text-sm text-green-600 hover:text-green-700 font-medium"
                       >
                         {selectedStudents.length === availableStudents.length ? 'Deselect All' : 'Select All'}
                       </button>
                     </div>
                     <div className="border border-gray-300 rounded-lg max-h-60 overflow-y-auto">
-                      {availableStudents.map((student) => (
+                      {availableStudents.map(student => (
                         <label
                           key={student.userId}
                           className="flex items-center gap-3 p-3 hover:bg-gray-50 cursor-pointer border-b border-gray-100 last:border-b-0"
@@ -600,8 +548,8 @@ export default function InstructorNotificationDashboard() {
                             disabled={loading}
                           />
                           <div className="flex-1">
-                            <p className="font-medium text-gray-900">{student.studentName || 'Unknown Student'}</p>
-                            <p className="text-xs text-gray-500">{student.studentEmail || 'No email'}</p>
+                            <p className="font-medium text-gray-900">{student.studentName ?? 'Unknown Student'}</p>
+                            <p className="text-xs text-gray-500">{student.studentEmail ?? 'No email'}</p>
                           </div>
                         </label>
                       ))}
@@ -612,11 +560,12 @@ export default function InstructorNotificationDashboard() {
                   </div>
                 )}
 
+                {/* Priority */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Priority Level</label>
                   <select
                     value={formData.priority}
-                    onChange={(e) => setFormData({ ...formData, priority: e.target.value })}
+                    onChange={e => setFormData(prev => ({ ...prev, priority: e.target.value as FormData['priority'] }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     disabled={loading}
                   >
@@ -627,6 +576,7 @@ export default function InstructorNotificationDashboard() {
                   </select>
                 </div>
 
+                {/* Title */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Title <span className="text-red-500">*</span>
@@ -634,44 +584,43 @@ export default function InstructorNotificationDashboard() {
                   <input
                     type="text"
                     value={formData.title}
-                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                    onChange={e => setFormData(prev => ({ ...prev, title: e.target.value }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     placeholder="e.g., Assignment Due Tomorrow"
                     disabled={loading}
                   />
                 </div>
 
+                {/* Message */}
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Message <span className="text-red-500">*</span>
                   </label>
                   <textarea
                     value={formData.message}
-                    onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                    onChange={e => setFormData(prev => ({ ...prev, message: e.target.value }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 h-32 resize-none"
                     placeholder="Enter your message..."
                     disabled={loading}
                   />
+                  <p className="text-xs text-gray-400 mt-1 text-right">{formData.message.length} characters</p>
                 </div>
 
-                <div className="flex gap-3 pt-4">
+                {/* Actions */}
+                <div className="flex gap-3 pt-2">
                   <button
-                    onClick={() => {
-                      setIsOpen(false);
-                      setNotificationType('course');
-                      setSelectedStudents([]);
-                    }}
                     type="button"
+                    onClick={handleCloseModal}
                     disabled={loading}
                     className="flex-1 px-6 py-3 border border-gray-300 rounded-lg font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Cancel
                   </button>
                   <button
-                    onClick={handleSubmit}
                     type="button"
+                    onClick={handleSubmit}
                     disabled={loading}
-                    className="flex-1 px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex-1 px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     {loading ? (
                       <>
@@ -681,7 +630,9 @@ export default function InstructorNotificationDashboard() {
                     ) : (
                       <>
                         <Send className="w-5 h-5" />
-                        Send to {notificationType === 'individual' ? `${selectedStudents.length} Student${selectedStudents.length !== 1 ? 's' : ''}` : 'All Students'}
+                        Send to {notificationType === 'individual'
+                          ? `${selectedStudents.length} Student${selectedStudents.length !== 1 ? 's' : ''}`
+                          : 'All Students'}
                       </>
                     )}
                   </button>
@@ -694,3 +645,5 @@ export default function InstructorNotificationDashboard() {
     </div>
   );
 }
+
+

@@ -1,7 +1,7 @@
 "use client";
 import { useAuth } from "@/context/AuthContext";
 import { auth } from "@/lib/firebase-services/firebaseConfig";
-import Notifications from "@/components/Notifications";
+import NotificationBell from "@/components/NotificationBell";
 import { signOut } from "firebase/auth";
 import { Bell, BookOpen, User, LogOut, Search, Menu, X, ChevronDown } from "lucide-react";
 import Link from "next/link";
@@ -128,7 +128,7 @@ const NonDashboardNavbar = () => {
 
               {/* Notifications */}
               <div className="animate-[fadeIn_0.8s_ease-out]">
-                <Notifications />
+                <NotificationBell />
               </div>
 
               {/* Authentication Section */}
