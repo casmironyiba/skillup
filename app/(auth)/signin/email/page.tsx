@@ -1,9 +1,5 @@
-import SignIn from '@/components/Signin'
+import SignIn from '@/components/auth/Signin'
 
-export default async function Page() {
-  return (
-    <div className='w-full h-[500px]'>
-      <SignIn />
-    </div>
-  )
+export default function Page() {
+  return <SignIn />
 }

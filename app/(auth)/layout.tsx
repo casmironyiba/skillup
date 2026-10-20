@@ -1,34 +1,23 @@
-'use client'
 
-import { useAuth } from '@/context/AuthContext'
-import { useRouter } from 'next/navigation'
-import React, { useEffect } from 'react'
+import { Suspense, type ReactNode } from 'react'
+import type { Metadata } from 'next'
+import { Bricolage_Grotesque, DM_Sans } from 'next/font/google'
+import AuthShell from '@/components/auth/AuthShell'
 
-const Layout = ({ children }: { children: React.ReactNode }) => {
-  // const router = useRouter()
-  // const { user, userType,isVerified } = useAuth()
+const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-display' })
+const body = DM_Sans({ subsets: ['latin'], variable: '--font-body' })
 
-  // useEffect(() => {
-  //   if (user && userType === 'admin') {
-  //     router.push('/admin/dashboard')
-  //   } else if (user && userType === 'instructor') {
-  //     router.push('/instructor/dashboard')
-  //   } else if (user && userType === 'student') {
-  //     router.push('/student/dashboard')
-  //   } else if(!isVerified) {
-  //     router.push('/emailverify')
-  //   }
-  // }, [user, userType, router,isVerified])
+export const metadata: Metadata = {
+  title: 'Sign in or create an account | codewithcasmir',
+}
 
+export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className='mobileS:w-full mobileS:h-full bg-background flex justify-center items-center'>
-      <main className='w-[300px] p-2.5 rounded-sm bg-foreground tablet:w-[350px]'>
-        {children}
-      </main>
+    <div className={`${display.variable} ${body.variable}`}>
+      {/* useSearchParams in AuthShell and the forms needs a Suspense boundary */}
+      <Suspense fallback={null}>
+        <AuthShell>{children}</AuthShell>
+      </Suspense>
     </div>
   )
 }
-
-export default Layout
-
-

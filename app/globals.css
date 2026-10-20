@@ -1529,3 +1529,348 @@ input[type="color"] {
 .dashboard-navbar__sidebar-trigger {
   @apply text-customgreys-dirtyGrey hover:text-white-50 transition-colors;
 }
+/* Form fields stagger in. Direction follows the tab being opened. */
+@keyframes auth-in-right {
+  from { opacity: 0; transform: translateX(28px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes auth-in-left {
+  from { opacity: 0; transform: translateX(-28px); }
+  to   { opacity: 1; transform: none; }
+}
+.auth-stage .auth-field {
+  opacity: 0;
+  animation: auth-in-right 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+.auth-stage[data-dir='back'] .auth-field {
+  animation-name: auth-in-left;
+}
+
+/* Hero: code "types" itself once, then the result appears */
+@keyframes auth-type {
+  from { clip-path: inset(0 100% 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+.auth-type {
+  clip-path: inset(0 100% 0 0);
+  animation: auth-type 0.7s steps(24, end) forwards;
+  animation-delay: calc(0.5s + var(--l, 0) * 0.6s);
+}
+@keyframes auth-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+.auth-pop {
+  opacity: 0;
+  animation: auth-pop 0.45s ease-out forwards;
+  animation-delay: var(--d, 3.6s);
+}
+
+/* Floating chips */
+@keyframes auth-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-8px); }
+}
+.auth-float { animation: auth-float 6s ease-in-out infinite; }
+
+@keyframes auth-caret { 50% { opacity: 0; } }
+.auth-caret { animation: auth-caret 1s steps(1) infinite; }
+
+/* Error alert */
+@keyframes auth-shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(2px); }
+  30%, 50%, 70% { transform: translateX(-4px); }
+  40%, 60% { transform: translateX(4px); }
+}
+.auth-shake { animation: auth-shake 0.4s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-stage .auth-field,
+  .auth-type,
+  .auth-pop { animation: none !important; opacity: 1 !important; clip-path: none !important; }
+  .auth-float, .auth-caret, .auth-shake { animation: none !important; }
+}
+
+/* ===== Auth UI: ambient light, glass card, 3D controls =====
+   Append this to the end of globals.css. */
+
+/* Ambient light behind the form */
+.auth-aurora {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse 70% 45% at 50% 0%, rgba(139, 109, 255, 0.2), transparent 70%);
+}
+.auth-aurora::before,
+.auth-aurora::after {
+  content: '';
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+}
+.auth-aurora::before {
+  width: 420px;
+  height: 420px;
+  top: -120px;
+  right: -90px;
+  opacity: 0.5;
+  background: radial-gradient(circle at 30% 30%, #6a47f5, transparent 70%);
+  animation: auth-drift 16s ease-in-out infinite alternate;
+}
+.auth-aurora::after {
+  width: 380px;
+  height: 380px;
+  bottom: -140px;
+  left: -100px;
+  opacity: 0.38;
+  background: radial-gradient(circle at 60% 40%, #2f6bff, transparent 70%);
+  animation: auth-drift 21s ease-in-out infinite alternate-reverse;
+}
+@keyframes auth-drift {
+  to {
+    transform: translate(40px, 30px) scale(1.12);
+  }
+}
+
+/* Glass card that tilts toward the pointer and catches a moving light */
+.auth-card {
+  position: relative;
+  border-radius: 24px;
+  background: linear-gradient(180deg, rgba(24, 33, 74, 0.78), rgba(13, 19, 46, 0.84));
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset,
+    0 50px 90px -40px rgba(0, 0, 0, 0.85),
+    0 26px 60px -34px rgba(106, 71, 245, 0.5);
+  transform: perspective(1100px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform 0.18s ease-out;
+  will-change: transform;
+}
+/* Soft spotlight that follows the cursor */
+.auth-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(139, 109, 255, 0.16), transparent 65%);
+}
+.auth-card:hover::before {
+  opacity: 1;
+}
+/* Edge light: a 1px border that glows near the cursor */
+.auth-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(260px circle at var(--mx, 50%) var(--my, 0%), rgba(176, 152, 255, 0.9), transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+/* Fields: inset "well" with a glow on focus */
+.auth-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #c9d2f5;
+}
+.auth-input-wrap {
+  position: relative;
+}
+.auth-input-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: #6c78a8;
+  pointer-events: none;
+  transition: color 0.2s;
+}
+.auth-input-wrap:focus-within .auth-input-icon {
+  color: #a78bff;
+}
+.auth-input {
+  width: 100%;
+  height: 50px;
+  padding: 0 46px;
+  font-size: 15px;
+  color: #f2f4ff;
+  background: rgba(8, 12, 30, 0.65);
+  border: 1px solid #243056;
+  border-radius: 12px;
+  outline: none;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+}
+.auth-input::placeholder {
+  color: #55618f;
+}
+.auth-input:hover {
+  border-color: #33428a;
+}
+.auth-input:focus {
+  border-color: #8b6dff;
+  background: rgba(8, 12, 30, 0.85);
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.45),
+    0 0 0 4px rgba(139, 109, 255, 0.18),
+    0 0 24px -4px rgba(139, 109, 255, 0.45);
+}
+.auth-input:-webkit-autofill {
+  -webkit-text-fill-color: #f2f4ff;
+  caret-color: #f2f4ff;
+  box-shadow: 0 0 0 1000px #0b1020 inset;
+}
+.auth-eye {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  transform: translateY(-50%);
+  border-radius: 10px;
+  color: #7f8bb8;
+  transition: color 0.2s;
+}
+.auth-eye:hover {
+  color: #e8ecff;
+}
+.auth-eye:focus-visible {
+  outline: 2px solid #8b6dff;
+}
+
+/* Primary button: raised key that presses down */
+.auth-btn {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 52px;
+  margin-bottom: 5px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(180deg, #8265ff 0%, #6a47f5 55%, #5b38e6 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.35) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.18) inset,
+    0 5px 0 #3a21a6,
+    0 16px 28px -8px rgba(106, 71, 245, 0.7);
+  transition: transform 0.12s, box-shadow 0.12s, filter 0.2s;
+}
+.auth-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.auth-btn:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.3) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.18) inset,
+    0 1px 0 #3a21a6,
+    0 8px 14px -6px rgba(106, 71, 245, 0.6);
+}
+.auth-btn:focus-visible {
+  outline: 2px solid #c4b5ff;
+  outline-offset: 3px;
+}
+.auth-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.auth-btn-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.28) 50%, transparent 65%);
+  transform: translateX(-120%);
+  transition: transform 0.7s;
+}
+.auth-btn:hover:not(:disabled) .auth-btn-shine {
+  transform: translateX(120%);
+}
+
+/* Google button: restyles whatever <GoogleLogin /> renders */
+.auth-google > * {
+  width: 100%;
+}
+.auth-google button,
+.auth-google a {
+  display: flex !important;
+  width: 100% !important;
+  height: 50px !important;
+  margin-bottom: 3px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  border: 1px solid #2f3c75 !important;
+  border-radius: 12px !important;
+  background: linear-gradient(180deg, #18214a, #111933) !important;
+  color: #e8ecff !important;
+  font-size: 15px !important;
+  font-weight: 500 !important;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset,
+    0 3px 0 #090e22,
+    0 12px 22px -10px rgba(0, 0, 0, 0.7) !important;
+  transition: transform 0.12s, border-color 0.2s, background 0.2s, box-shadow 0.12s;
+}
+.auth-google button:hover,
+.auth-google a:hover {
+  border-color: #4a5aae !important;
+  background: linear-gradient(180deg, #1d2858, #141d40) !important;
+}
+.auth-google button:active,
+.auth-google a:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 0 0 #090e22 !important;
+}
+.auth-google button:focus-visible,
+.auth-google a:focus-visible {
+  outline: 2px solid #8b6dff;
+  outline-offset: 2px;
+}
+.auth-google img,
+.auth-google svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-card {
+    transform: none !important;
+    transition: none;
+  }
+  .auth-aurora::before,
+  .auth-aurora::after,
+  .auth-btn-shine {
+    animation: none;
+    transition: none;
+  }
+}

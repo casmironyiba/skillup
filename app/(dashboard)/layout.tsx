@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import AppSidebar from '@/components/AppSidebar'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import ChaptersSidebar from "./student/courses/[courseId]/ChaptersSidebar";
-import Navbar from '@/components/Navbar'
+import Navbar from '@/components/navbar/Navbar'
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isVerified, loading,userType } = useAuth()

@@ -1,23 +1,30 @@
 "use client";
+
 import CoursePreview from "@/components/CoursePreview";
 import { CustomFormField } from "@/components/CustomFormField";
 import Loading from "@/components/Loading";
+import SignInComponent from "@/components/auth/Signin";
+import SignUpComponent from "@/components/auth/Signup";
 import { Button } from "@/components/ui/button";
+import { Form } from "@/components/ui/form";
+import { useAuth } from "@/context/AuthContext";
 import useCurrentCourse from "@/hooks/courses/useCurrentCourse";
+import { useCheckoutNavigation } from "@/hooks/useCheckoutNavigation";
 import { GuestFormData, guestSchema } from "@/lib/schemas";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import React, { useEffect } from "react";
-import { Form } from "@/components/ui/form";
 import { useForm } from "react-hook-form";
-import SignUpComponent from "@/components/Signup";
-import SignInComponent from "@/components/Signin";
-import { useCheckoutNavigation } from "@/hooks/useCheckoutNavigation";
-import { useAuth } from "@/context/AuthContext";
+
+const Message = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex min-h-[40vh] items-center justify-center px-4 text-center text-sm text-muted-foreground">
+    {children}
+  </div>
+);
 
 const CheckoutDetailsPage = () => {
   const { course: selectedCourse, isLoading, error } = useCurrentCourse();
-  const { navigateToStep, courseId, isValidCheckout } = useCheckoutNavigation();
+  const { navigateToStep, isValidCheckout } = useCheckoutNavigation();
   const { user, isSignedIn } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -25,94 +32,88 @@ const CheckoutDetailsPage = () => {
 
   const methods = useForm<GuestFormData>({
     resolver: zodResolver(guestSchema),
-    defaultValues: {
-      email: "",
-    },
+    defaultValues: { email: "" },
   });
 
-  // Validate checkout context on mount
+  // Send people without a course back to search
   useEffect(() => {
     if (!isValidCheckout) {
-      console.error("Invalid checkout context - missing courseId");
-      // Redirect to courses page
-      router.push('/search');
-      return;
+      router.push("/search");
     }
   }, [isValidCheckout, router]);
 
-  // Auto-navigate to payment step when user is authenticated
+  // Signed-in users skip straight to payment
   useEffect(() => {
     if (isSignedIn && user && isValidCheckout) {
-      console.log("User authenticated, navigating to payment step");
       navigateToStep(2);
     }
   }, [isSignedIn, user, navigateToStep, isValidCheckout]);
 
   const handleGuestCheckout = (data: GuestFormData) => {
-    console.log("Guest checkout data:", data);
-
-    if (!isValidCheckout) {
-      console.error("Cannot proceed - invalid checkout context");
-      return;
-    }
-
-    // Store guest email in memory (since localStorage doesn't work in Claude artifacts)
-    //In a real app, you could use
+    if (!isValidCheckout) return;
     localStorage.setItem("guestEmail", data.email);
-
-    // Navigate to payment step
     navigateToStep(2);
   };
 
-  // Show loading while validating
-  if (isLoading) return <Loading />;
-  if (error) return <div>Failed to fetch course data</div>;
-  if (!selectedCourse) return <div>Course not found</div>;
-  if (!isValidCheckout) return <Loading />; // Show loading while redirecting
+  if (isLoading || !isValidCheckout) return <Loading />;
+  if (error) return <Message>We couldn’t load this course. Refresh the page or try again later.</Message>;
+  if (!selectedCourse) return <Message>This course isn’t available.</Message>;
 
   return (
-    <div className="checkout-details">
-      <div className="checkout-details__container">
-        <div className="checkout-details__preview">
-          <CoursePreview course={selectedCourse} />
-        </div>
+    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
+      <div className="grid gap-8 lg:grid-cols-5 lg:gap-12">
+        {/* Order summary: first on mobile, right column on desktop */}
+        <aside className="lg:order-2 lg:col-span-2">
+          <div className="rounded-xl border bg-card p-4 sm:p-5 lg:sticky lg:top-8">
+            <h2 className="mb-4 text-sm font-medium text-muted-foreground">
+              Your order
+            </h2>
+            <CoursePreview course={selectedCourse} />
+          </div>
+        </aside>
 
-        <div className="checkout-details__options">
-          <div className="checkout-details__guest">
-            <h2 className="checkout-details__title">Guest Checkout</h2>
-            <p className="checkout-details__subtitle">
-              Enter email to receive course access details and order
-              confirmation. You can create an account after purchase.
+        <div className="space-y-6 lg:order-1 lg:col-span-3">
+          <section className="rounded-xl border bg-card p-6 sm:p-8">
+            <h2 className="text-xl font-semibold tracking-tight">
+              Continue as guest
+            </h2>
+            <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
+              We’ll email your course access and order confirmation. You can
+              create an account after you pay.
             </p>
+
             <Form {...methods}>
               <form
                 onSubmit={methods.handleSubmit(handleGuestCheckout)}
-                className="checkout-details__form"
+                className="mt-6 space-y-4"
+                noValidate
               >
                 <CustomFormField
                   name="email"
                   label="Email address"
                   type="email"
-                  className="w-full rounded mt-4"
-                  labelClassName="font-normal text-white-50"
-                  inputClassName="py-3"
+                  className="w-full"
+                  labelClassName="text-sm font-medium"
+                  inputClassName="h-11"
                 />
-                <Button type="submit" className="checkout-details__submit">
-                  Continue as Guest
+                <Button type="submit" className="h-11 w-full">
+                  Continue to payment
                 </Button>
               </form>
             </Form>
+          </section>
+
+          <div className="flex items-center gap-4" role="separator">
+            <span className="h-px flex-1 bg-border" />
+            <span className="text-sm text-muted-foreground">
+              or {showSignUp ? "sign up" : "sign in"}
+            </span>
+            <span className="h-px flex-1 bg-border" />
           </div>
 
-          <div className="checkout-details__divider">
-            <hr className="checkout-details__divider-line" />
-            <span className="checkout-details__divider-text">Or</span>
-            <hr className="checkout-details__divider-line" />
-          </div>
-
-          <div className="checkout-details__auth">
+          <section className="rounded-xl border bg-card p-6 sm:p-8">
             {showSignUp ? <SignUpComponent /> : <SignInComponent />}
-          </div>
+          </section>
         </div>
       </div>
     </div>

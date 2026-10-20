@@ -1,24 +1,17 @@
 "use client";
 
-// import Loading from "@/components/Loading";
 import WizardStepper from "@/components/WizardStepper";
 import { useCheckoutNavigation } from "@/hooks/useCheckoutNavigation";
-// import { useAuth } from "@/context/AuthContext";
 import React from "react";
+import CompletionPage from "./completion";
 import CheckoutDetailsPage from "./details";
 import PaymentPage from "./payment";
-import CompletionPage from "./completion";
 
 const CheckoutWizard = () => {
-  // const { loading } = useAuth();
   const { checkoutStep } = useCheckoutNavigation();
-
-  // if (!loading) return <Loading />;
 
   const renderStep = () => {
     switch (checkoutStep) {
-      case 1:
-        return <CheckoutDetailsPage />;
       case 2:
         return <PaymentPage />;
       case 3:
@@ -29,13 +22,13 @@ const CheckoutWizard = () => {
   };
 
   return (
-    <div className="checkout">
-      <WizardStepper currentStep={checkoutStep} totalSteps={3} />
-      <div className="checkout__content">{renderStep()}</div>
+    <div className="min-h-screen">
+      <div className="mx-auto flex w-full max-w-5xl justify-center px-4 pt-8 sm:px-6">
+        <WizardStepper currentStep={checkoutStep} totalSteps={3} />
+      </div>
+      <main>{renderStep()}</main>
     </div>
   );
 };
 
-
 export default CheckoutWizard;
-

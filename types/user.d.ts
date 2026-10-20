@@ -125,16 +125,38 @@ interface IEnrollment {
   status: 'active' | 'completed' | 'dropped';
 }
 
+// interface ITransaction {
+//   userId: string
+//   transactionId: string
+//   dateTime: string
+//   courseId: string
+//   paymentProvider: 'stripe'
+//   paymentMethodId?: string
+//   amount: number // Stored in cents
+//   savePaymentMethod?: boolean
+//   status: 'pending' | 'completed' | 'failed'
+// }
+
 interface ITransaction {
-  userId: string
-  transactionId: string
-  dateTime: string
-  courseId: string
+  id?: string;
+  userId?: string;
+  userType?: 'student' | 'instructor' | 'admin';
+  amount?: number;
+  currency?: string;
+  status?: 'pending' | 'success' | 'failed';
+  type?: 'purchase' | 'subscription' | 'payout';
+  courseId?: string;
+  courseName?: string;
+  subscriptionType?: string;
+  instructor?: string;
+  paymentMethod?: string;
   paymentProvider: 'stripe'
-  paymentMethodId?: string
-  amount: number // Stored in cents
-  savePaymentMethod?: boolean
-  status: 'pending' | 'completed' | 'failed'
+  gateway?: string;
+  createdAt?: Date;
+  invoiceUrl?: string;
+  paymentIntentId?: string;
+  nextBilling?: Date;
+  description?: string;
 }
 interface IUserCourseProgress {
   userId: string
@@ -669,6 +691,7 @@ export {
   IRecentActivity,
   ISelectedCourseProps,
   IEnrollment,
+  ITransaction,
 
   // Types
   PublicMetadata,

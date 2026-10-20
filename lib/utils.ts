@@ -449,4 +449,23 @@ function serializeFirestoreData(data: any): any {
   return data;
 }
 
-export { serializeFirestoreData, isPasswordThesame, customDataGridStyles, courseCategories, NAVBAR_HEIGHT, convertToSubCurrency, customStyles, countries, priceSchema, formatPrice, centsToDollars, capitalize, getInitial, convertTimestamps, resetFormFields, keyDown, cn }
+const toDate = (date: any): Date => {
+  if (!date) return new Date();
+  if (typeof date?.toDate === 'function') return date.toDate(); // Firestore Timestamp
+  if (typeof date?.seconds === 'number') return new Date(date.seconds * 1000); // plain { seconds, nanoseconds }
+  if (date instanceof Date) return date;
+  const parsed = new Date(date);
+  return isNaN(parsed.getTime()) ? new Date() : parsed;
+};
+
+const formatDate = (date: any): string =>
+  new Intl.DateTimeFormat('en-US', {
+    year: 'numeric', month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  }).format(toDate(date));
+
+const formatCurrency = (amount: number = 0, currency: string = 'USD'): string =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
+
+
+export { serializeFirestoreData, isPasswordThesame, customDataGridStyles, courseCategories, NAVBAR_HEIGHT, convertToSubCurrency, customStyles, countries, priceSchema, formatPrice, centsToDollars, capitalize, getInitial, convertTimestamps, resetFormFields, keyDown, cn, toDate, formatDate, formatCurrency }

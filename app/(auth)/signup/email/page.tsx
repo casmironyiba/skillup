@@ -1,10 +1,6 @@
-import SignUpComponent from '@/components/Signup'
+import SignUp from '@/components/auth/Signup'
 
 export default function Page() {
-  return (
-    <div className='w-full h-[700px] max-h-[800px] p-2'>
-      <SignUpComponent />
-    </div>
-  )
+  return <SignUp />
 }
 

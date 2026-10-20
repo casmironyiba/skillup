@@ -1,14 +1,10 @@
-'use server'
-import React from 'react'
-import EmailVerify from '@/components/EmailVerify';
+import type { Metadata } from 'next'
+import EmailVerify from '@/components/auth/EmailVerify'
 
-export default async function Page() {
+export const metadata: Metadata = { title: 'Verify your email | codewithcasmir' }
 
-  return (
-    <div className="w-full h-full">
-      <EmailVerify />
-    </div>
-
-  )
+export default function Page() {
+  return <EmailVerify />
 }
+
 

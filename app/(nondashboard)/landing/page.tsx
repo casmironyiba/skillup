@@ -1,156 +1,24 @@
-"use client";
+import Landing from "@/app/(nondashboard)/landing/page";
+import Footer from "@/components/Footer";
+import NonDashboardNavbar from "@/components/navbar/NonDashboardNavbar";
 
-import React from "react";
-import { motion } from "framer-motion";
-import Link from "next/link";
-import Image from "next/image";
-import { useCarousel } from "@/hooks/useCarousel";
-import { Skeleton } from "@/components/ui/skeleton";
-// import { useGetCoursesQuery } from "@/state/api";
-import { useRouter } from "next/navigation";
-import CourseCardSearch from "@/components/CourseCardSearch";
-// import { useUser } from "@clerk/nextjs";
-import { useGetCoursesQuery } from "@/hooks/courses/useGetCourseQuery";
-
-const LoadingSkeleton = () => {
+export default function Home() {
   return (
-    <div className="landing-skeleton">
-      <div className="landing-skeleton__hero">
-        <div className="landing-skeleton__hero-content">
-          <Skeleton className="landing-skeleton__title" />
-          <Skeleton className="landing-skeleton__subtitle" />
-          <Skeleton className="landing-skeleton__subtitle-secondary" />
-          <Skeleton className="landing-skeleton__button" />
-        </div>
-        <Skeleton className="landing-skeleton__hero-image" />
-      </div>
+    <div className="relative isolate flex min-h-screen flex-col bg-background text-foreground">
+      {/* Ambient light behind the page: violet glow at the top, blue at the bottom left */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_80%_45%_at_50%_0%,rgba(106,71,245,0.22),transparent_70%),radial-gradient(ellipse_50%_35%_at_0%_100%,rgba(47,107,255,0.12),transparent_70%)]"
+      />
 
-      <div className="landing-skeleton__featured">
-        <Skeleton className="landing-skeleton__featured-title" />
-        <Skeleton className="landing-skeleton__featured-description" />
+      <NonDashboardNavbar />
 
-        <div className="landing-skeleton__tags">
-          {[1, 2, 3, 4, 5].map((_, index) => (
-            <Skeleton key={index} className="landing-skeleton__tag" />
-          ))}
-        </div>
+      {/* flex + justify-center keeps the landing's w-3/4 container centered */}
+      <main className="flex w-full flex-1 justify-center">
+        <Landing />
+      </main>
 
-        <div className="landing-skeleton__courses">
-          {[1, 2, 3, 4].map((_, index) => (
-            <Skeleton key={index} className="landing-skeleton__course-card" />
-          ))}
-        </div>
-      </div>
+      <Footer />
     </div>
   );
-};
-
-const Landing = () => {
-  const router = useRouter();
-  const currentImage = useCarousel({ totalImages: 3 });
-  const { courses, isLoading, error } = useGetCoursesQuery();
-  console.log(courses)
-
-  const handleCourseClick = (courseId: string) => {
-    router.push(`/search?id=${courseId}`, {
-      scroll: false,
-    });
-  };
-
-  if (isLoading) return <LoadingSkeleton />;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.5 }}
-      className="landing"
-    >
-      <motion.div
-        initial={{ y: 20, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.5 }}
-        className="landing__hero"
-      >
-        <div className="landing__hero-content">
-          <h1 className="landing__title">Courses</h1>
-          <p className="landing__description">
-            This is the list of the courses you can enroll in.
-            <br />
-            Courses when you need them and want them.
-          </p>
-          <div className="landing__cta">
-            <Link href="/search" scroll={false}>
-              <div className="landing__cta-button">Search for Courses</div>
-            </Link>
-          </div>
-        </div>
-        <div className="landing__hero-images">
-          {["/hero1.jpg", "/hero2.jpg", "/hero3.jpg"].map((src, index) => (
-            <Image
-              key={src}
-              src={src}
-              alt={`Hero Banner ${index + 1}`}
-              fill
-              priority={index === currentImage}
-              sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-              className={`landing__hero-image ${index === currentImage ? "landing__hero-image--active" : ""
-                }`}
-            />
-          ))}
-        </div>
-      </motion.div>
-      <motion.div
-        initial={{ y: 20, opacity: 0 }}
-        whileInView={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.5 }}
-        viewport={{ amount: 0.3, once: true }}
-        className="landing__featured"
-      >
-        <h2 className="landing__featured-title">Featured Courses</h2>
-        <p className="landing__featured-description">
-          From beginner to advanced, in all industries, we have the right
-          courses just for you and preparing your entire journey for learning
-          and making the most.
-        </p>
-
-        <div className="landing__tags">
-          {[
-            "web development",
-            "enterprise IT",
-            "react nextjs",
-            "javascript",
-            "backend development",
-          ].map((tag, index) => (
-            <span key={index} className="landing__tag">
-              {tag}
-            </span>
-          ))}
-        </div>
-
-        <div className="landing__courses">
-          {courses &&
-            courses
-              .slice(0, 4)
-              .filter((course) => course.status === 'Approved')
-              .map((course, index) => (
-                <motion.div
-                  key={course.id}
-                  initial={{ y: 50, opacity: 0 }}
-                  whileInView={{ y: 0, opacity: 1 }}
-                  transition={{ duration: 0.5, delay: index * 0.2 }}
-                  viewport={{ amount: 0.4 }}
-                >
-                  <CourseCardSearch
-                    course={course}
-                    onClick={() => handleCourseClick(course.id as string)}
-                  />
-                </motion.div>
-              ))}
-        </div>
-      </motion.div>
-    </motion.div>
-  );
-};
-
-export default Landing;
+}

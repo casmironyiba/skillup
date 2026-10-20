@@ -8,7 +8,7 @@ import {
   CheckCircle, XCircle, AlertCircle, ExternalLink, CreditCard,
   Building, Globe, Package, Star, Target, Zap
 } from 'lucide-react';
-import { useGetTransactions } from '@/hooks/transactions';
+import { useGetTransactions } from '@/hooks/useGetTransactions';
 // fmport { usePayouts } from '@/hooks/usePayouts';
 import { useGetCoursesQuery} from '@/hooks/courses/useGetCourseQuery';
 import { useAuth } from '@/context/AuthContext';

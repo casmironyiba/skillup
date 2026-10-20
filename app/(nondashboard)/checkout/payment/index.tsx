@@ -1,37 +1,54 @@
 "use client";
 
-import React from "react";
-import StripeProvider from "./StripeProvider";
-import { PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
-import { useCheckoutNavigation } from "@/hooks/useCheckoutNavigation";
-import useCurrentCourse from "@/hooks/courses/useCurrentCourse";
-import CoursePreview from "@/components/CoursePreview";
-import { CreditCard } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
 import { createTransactionMutation } from "@/actions/stripe-actions";
-import { useAuth } from "@/context/AuthContext";
-import { signOut } from "firebase/auth";
-import { auth } from "@/lib/firebase-services/firebaseConfig";
 import enrollStudentInCourse from "@/actions/courses/enrollStudentInCourse";
+import CoursePreview from "@/components/CoursePreview";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/context/AuthContext";
+import useCurrentCourse from "@/hooks/courses/useCurrentCourse";
 import { useEnrolledCourseStudents } from "@/hooks/courses/useEnrolledCourseStudents";
-import {useRouter} from 'next/navigation'
+import { useCheckoutNavigation } from "@/hooks/useCheckoutNavigation";
+import { auth } from "@/lib/firebase-services/firebaseConfig";
+import {
+  PaymentElement,
+  useElements,
+  useStripe,
+} from "@stripe/react-stripe-js";
+import { signOut } from "firebase/auth";
+import { Loader2, Lock } from "lucide-react";
+import { useRouter } from "next/navigation";
+import React, { useState } from "react";
+import { toast } from "sonner";
+import StripeProvider from "./StripeProvider";
+
+const getBaseUrl = () => {
+  if (typeof window !== "undefined") return window.location.origin;
+  if (process.env.NEXT_PUBLIC_VERCEL_URL) {
+    return `https://${process.env.NEXT_PUBLIC_VERCEL_URL}`;
+  }
+  if (process.env.NEXT_PUBLIC_LOCAL_URL) {
+    const url = process.env.NEXT_PUBLIC_LOCAL_URL;
+    return url.startsWith("http") ? url : `http://${url}`;
+  }
+  return "http://localhost:3000";
+};
 
 const PaymentPageContent = () => {
   const stripe = useStripe();
   const elements = useElements();
+  const router = useRouter();
   const { navigateToStep } = useCheckoutNavigation();
   const { course, courseId } = useCurrentCourse();
   const { user, userData: studentData } = useAuth();
-  const { students } = useEnrolledCourseStudents(course?.id)
-
-  const router = useRouter()
+  const { students } = useEnrolledCourseStudents(course?.id);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     if (!stripe || !elements) {
-      toast.error("Stripe service is not available");
+      toast.error("Payment isn’t ready yet. Wait a moment and try again.");
       return;
     }
 
@@ -40,47 +57,23 @@ const PaymentPageContent = () => {
       return;
     }
 
-    // Check if user is already enrolled to prevent duplicate payments
-    const isAlreadyEnrolled = students.some(student => student.userId === user?.uid);
+    // Prevent duplicate payments
+    const isAlreadyEnrolled = students.some(
+      (student) => student.userId === user?.uid
+    );
     if (isAlreadyEnrolled) {
-      router.push('/student/courses')
-      toast.error("You are already enrolled in this course");
-      // navigateToStep(3); // Navigate to success page
+      toast.error("You’re already enrolled in this course");
+      router.push("/student/courses");
       return;
     }
 
-    const getBaseUrl = () => {
-      if (typeof window !== 'undefined') {
-        return window.location.origin;
-      }
-
-      if (process.env.NEXT_PUBLIC_VERCEL_URL) {
-        return `https://${process.env.NEXT_PUBLIC_VERCEL_URL}`;
-      }
-
-      if (process.env.NEXT_PUBLIC_LOCAL_URL) {
-        const localUrl = process.env.NEXT_PUBLIC_LOCAL_URL.startsWith('http')
-          ? process.env.NEXT_PUBLIC_LOCAL_URL
-          : `http://${process.env.NEXT_PUBLIC_LOCAL_URL}`;
-        return localUrl;
-      }
-
-      return 'http://localhost:3000';
-    };
-
-    const baseUrl = getBaseUrl();
-    const returnUrl = `${baseUrl}/checkout?step=3&id=${courseId}`;
-
-    console.log('Base URL:', baseUrl);
-    console.log('Return URL:', returnUrl);
+    const returnUrl = `${getBaseUrl()}/checkout?step=3&id=${courseId}`;
+    setIsSubmitting(true);
 
     try {
-      // Confirm payment with Stripe
       const result = await stripe.confirmPayment({
         elements,
-        confirmParams: {
-          return_url: returnUrl,
-        },
+        confirmParams: { return_url: returnUrl },
         redirect: "if_required",
       });
 
@@ -91,66 +84,55 @@ const PaymentPageContent = () => {
 
       if (result.paymentIntent?.status === "succeeded") {
         try {
-          // Validate required data before processing
-          if (!user?.uid) {
-            throw new Error("User ID is missing");
-          }
-          if (!courseId) {
-            throw new Error("Course ID is missing");
-          }
+          if (!user?.uid) throw new Error("User ID is missing");
           if (!course?.price || course.price <= 0) {
             throw new Error("Invalid course price");
           }
-          if (!studentData) {
-            throw new Error("Student data is missing");
-          }
+          if (!studentData) throw new Error("Student data is missing");
 
-          // Step 1: Enroll student in course
-          console.log("Enrolling student in course...");
           await enrollStudentInCourse(courseId, {
             userId: user.uid,
             courseId: course.id as string,
-            studentEmail: user.email as string || studentData.email as string,
-            studentName: studentData.displayName as string || studentData.name as string,
+            studentEmail:
+              (user.email as string) || (studentData.email as string),
+            studentName:
+              (studentData.displayName as string) ||
+              (studentData.name as string),
             enrolledAt: new Date().toISOString(),
             progress: 0,
             completedLessons: 0,
-            lastAccessedAt: '',
-            status: 'active'
-            // Add any other required fields for enrollment
+            lastAccessedAt: "",
+            status: "active",
           });
 
-          // Step 2: Create transaction record
-          const transactionData = {
+          await createTransactionMutation({
             transactionId: result.paymentIntent.id,
             userId: user.uid,
-            courseId: courseId,
+            courseId,
             paymentProvider: "stripe",
             amount: course.price,
-          };
+          });
 
-          console.log("Creating transaction record:", transactionData);
-          await createTransactionMutation(transactionData);
-
-          toast.success("Payment successful! You are now enrolled in the course.");
+          toast.success("Payment successful. You’re now enrolled.");
           navigateToStep(3);
-
         } catch (error) {
           console.error("Post-payment processing error:", error);
-
-          const errorMessage = error instanceof Error
-            ? error.message
-            : "Post-payment processing failed";
-
-          toast.error(`Payment succeeded but ${errorMessage}. Please contact support with transaction ID: ${result.paymentIntent.id}`);
-
-          // Still navigate since payment succeeded - important to not charge again
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Post-payment processing failed";
+          toast.error(
+            `Payment succeeded but ${message}. Contact support with transaction ID: ${result.paymentIntent.id}`
+          );
+          // Payment went through, so never send them back to pay again
           navigateToStep(3);
         }
       }
     } catch (error) {
-      console.error('Payment error:', error);
+      console.error("Payment error:", error);
       toast.error("Payment processing failed");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -159,69 +141,79 @@ const PaymentPageContent = () => {
       await signOut(auth);
       navigateToStep(1);
     } catch (error) {
-      console.error('Sign out error:', error);
-      toast.error("Sign out failed");
+      console.error("Sign out error:", error);
+      toast.error("Couldn’t sign out. Try again.");
     }
   };
 
   if (!course) {
-    return <div className="p-4">Course not found</div>;
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center px-4 text-sm text-muted-foreground">
+        This course isn’t available.
+      </div>
+    );
   }
 
   return (
-    <div className="payment">
-      <div className="payment__container">
-        {/* Order Summary */}
-        <div className="payment__preview">
-          <CoursePreview course={course} />
-        </div>
+    <div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
+      <div className="grid gap-8 lg:grid-cols-5 lg:gap-12">
+        <aside className="lg:order-2 lg:col-span-2">
+          <div className="rounded-xl border bg-card p-4 sm:p-5 lg:sticky lg:top-8">
+            <h2 className="mb-4 text-sm font-medium text-muted-foreground">
+              Your order
+            </h2>
+            <CoursePreview course={course} />
+          </div>
+        </aside>
 
-        {/* Payment Form */}
-        <div className="payment__form-container">
-          <form id="payment-form" onSubmit={handleSubmit} className="payment__form">
-            <div className="payment__content">
-              <h1 className="payment__title">Checkout</h1>
-              <p className="payment__subtitle">
-                Fill out the payment details below to complete your purchase.
-              </p>
+        <section className="lg:order-1 lg:col-span-3">
+          <form
+            id="payment-form"
+            onSubmit={handleSubmit}
+            className="rounded-xl border bg-card p-6 sm:p-8"
+          >
+            <h1 className="text-xl font-semibold tracking-tight">Payment</h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+              Enter your card details to complete your purchase.
+            </p>
 
-              <div className="payment__method">
-                <h3 className="payment__method-title">Payment Method</h3>
-
-                <div className="payment__card-container">
-                  <div className="payment__card-header">
-                    <CreditCard size={24} />
-                    <span>Credit/Debit Card</span>
-                  </div>
-                  <div className="payment__card-element">
-                    <PaymentElement />
-                  </div>
-                </div>
-              </div>
+            <div className="mt-6">
+              <PaymentElement />
             </div>
+
+            <Button
+              type="submit"
+              className="mt-8 h-11 w-full"
+              disabled={!stripe || !elements || isSubmitting}
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Processing payment
+                </>
+              ) : (
+                "Pay now"
+              )}
+            </Button>
+
+            <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              Payments are processed securely by Stripe.
+            </p>
           </form>
-        </div>
-      </div>
 
-      {/* Navigation Buttons */}
-      <div className="payment__actions">
-        <Button
-          className="hover:bg-white-50/10"
-          onClick={handleSignOutAndNavigate}
-          variant="outline"
-          type="button"
-        >
-          Switch Account
-        </Button>
-
-        <Button
-          form="payment-form"
-          type="submit"
-          className="payment__submit"
-          disabled={!stripe || !elements}
-        >
-          Pay with Credit Card
-        </Button>
+          <div className="mt-4 text-center">
+            <Button
+              type="button"
+              variant="link"
+              className="text-muted-foreground"
+              onClick={handleSignOutAndNavigate}
+              disabled={isSubmitting}
+            >
+              Not you? Switch account
+            </Button>
+          </div>
+        </section>
       </div>
     </div>
   );
@@ -234,4 +226,3 @@ const PaymentPage = () => (
 );
 
 export default PaymentPage;
-

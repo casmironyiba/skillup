@@ -1,399 +1,457 @@
-'use client'
+"use client";
 
-import { useState } from 'react';
-import { Mail, Phone, MapPin, Clock, Send, MessageCircle, HelpCircle, Users, Building2, Globe, CheckCircle } from 'lucide-react';
+import { IconBadge, PageHeader, Section } from "@/components/Marketing";
+import { Button } from "@/components/ui/button";
+import { db } from "@/lib/firebase-services/firebaseConfig";
+import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import {
+  Building2,
+  Check,
+  Clock,
+  Globe,
+  HelpCircle,
+  Loader2,
+  Mail,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Users,
+} from "lucide-react";
+import React, { useState } from "react";
+import { toast } from "sonner";
+
+// TODO: replace the placeholder contact details below with real ones.
+const contactMethods = [
+  {
+    icon: <Mail className="h-5 w-5" />,
+    title: "Email support",
+    description: "Course access, technical issues, and general questions.",
+    contact: "support@techlinage.com",
+    href: "mailto:support@techlinage.com",
+    responseTime: "Replies within 24–48 hours",
+  },
+  {
+    icon: <Phone className="h-5 w-5" />,
+    title: "Phone support",
+    description: "Talk to our support team directly.",
+    contact: "+1 (555) 123-4567",
+    href: "tel:+15551234567",
+    responseTime: "Mon–Fri, 9 AM–6 PM EST",
+  },
+  {
+    icon: <MessageCircle className="h-5 w-5" />,
+    title: "Live chat",
+    description: "Get quick help from inside the platform.",
+    contact: "Available when you’re signed in",
+    href: undefined,
+    responseTime: "Real-time responses",
+  },
+];
+
+const departments = [
+  {
+    icon: <HelpCircle className="h-5 w-5" />,
+    title: "General support",
+    description: "Course access, account issues, billing questions",
+    email: "support@techlinage.com",
+  },
+  {
+    icon: <Users className="h-5 w-5" />,
+    title: "Student success",
+    description: "Learning guidance, career advice, mentorship",
+    email: "success@techlinage.com",
+  },
+  {
+    icon: <Building2 className="h-5 w-5" />,
+    title: "Business and enterprise",
+    description: "Corporate training, bulk licenses, partnerships",
+    email: "business@techlinage.com",
+  },
+  {
+    icon: <Globe className="h-5 w-5" />,
+    title: "Media and press",
+    description: "Press inquiries, media kits, company information",
+    email: "press@techlinage.com",
+  },
+];
+
+// TODO: replace the placeholder offices with real locations.
+const officeLocations = [
+  {
+    city: "San Francisco",
+    address: "123 Tech Street, Suite 400",
+    postal: "San Francisco, CA 94105",
+    phone: "+1 (555) 123-4567",
+    isHeadquarters: true,
+  },
+  {
+    city: "New York",
+    address: "456 Learning Ave, Floor 12",
+    postal: "New York, NY 10001",
+    phone: "+1 (555) 234-5678",
+    isHeadquarters: false,
+  },
+  {
+    city: "London",
+    address: "789 Education Lane",
+    postal: "London, UK EC1A 1BB",
+    phone: "+44 20 7123 4567",
+    isHeadquarters: false,
+  },
+];
+
+const faqItems = [
+  {
+    question: "How do I reset my password?",
+    answer:
+      "Select “Forgot password” on the sign-in page and follow the instructions we email you.",
+  },
+  {
+    question: "Can I get a refund for my course?",
+    answer:
+      "Yes. We offer a 30-day money-back guarantee on all courses. Contact support to request a refund.",
+  },
+  {
+    question: "How do I access my certificates?",
+    answer:
+      "After you finish a course, your certificate appears in the Certificates section of your profile.",
+  },
+  {
+    question: "Do you offer corporate training?",
+    answer:
+      "Yes. We build custom training programs for teams. Contact our business team to learn about enterprise packages.",
+  },
+];
+
+const categories = [
+  { value: "general", label: "General inquiry" },
+  { value: "support", label: "Technical support" },
+  { value: "billing", label: "Billing question" },
+  { value: "partnership", label: "Partnership" },
+  { value: "feedback", label: "Feedback" },
+];
+
+const inputClass =
+  "h-11 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring";
+
+const emptyForm = {
+  name: "",
+  email: "",
+  subject: "",
+  category: "general",
+  message: "",
+};
+
+type FieldProps = {
+  id: string;
+  label: string;
+  children: React.ReactNode;
+};
+
+const Field = ({ id, label, children }: FieldProps) => (
+  <div className="space-y-1.5">
+    <label htmlFor={id} className="text-sm font-medium">
+      {label}
+    </label>
+    {children}
+  </div>
+);
 
 export default function ContactPage() {
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    subject: '',
-    category: 'general',
-    message: ''
-  });
+  const [formData, setFormData] = useState(emptyForm);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
-  const handleInputChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
+  const handleChange = (
+    e: React.ChangeEvent<
+      HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+    >
+  ) => {
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Here you would typically send the form data to your backend
-    console.log('Form submitted:', formData);
-    setIsSubmitted(true);
-    
-    // Reset form after 3 seconds
-    setTimeout(() => {
-      setIsSubmitted(false);
-      setFormData({
-        name: '',
-        email: '',
-        subject: '',
-        category: 'general',
-        message: ''
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+
+    try {
+      // Requires a Firestore rule that allows unauthenticated create on this collection
+      await addDoc(collection(db, "contactMessages"), {
+        ...formData,
+        name: formData.name.trim(),
+        email: formData.email.trim(),
+        subject: formData.subject.trim(),
+        message: formData.message.trim(),
+        status: "new",
+        createdAt: serverTimestamp(),
       });
-    }, 3000);
+      setIsSubmitted(true);
+      setFormData(emptyForm);
+    } catch (error) {
+      console.error("Contact form error:", error);
+      toast.error("We couldn’t send your message. Try again in a moment.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
-
-  const contactMethods = [
-    {
-      icon: <Mail className="w-8 h-8" />,
-      title: 'Email Support',
-      description: 'Get help with courses, technical issues, or general inquiries',
-      contact: 'support@techlinage.com',
-      responseTime: '24-48 hours',
-      color: 'from-blue-400 to-blue-600'
-    },
-    {
-      icon: <Phone className="w-8 h-8" />,
-      title: 'Phone Support',
-      description: 'Speak directly with our support team',
-      contact: '+1 (555) 123-4567',
-      responseTime: 'Mon-Fri, 9AM-6PM EST',
-      color: 'from-green-400 to-green-600'
-    },
-    {
-      icon: <MessageCircle className="w-8 h-8" />,
-      title: 'Live Chat',
-      description: 'Get instant help through our live chat system',
-      contact: 'Available on platform',
-      responseTime: 'Real-time response',
-      color: 'from-purple-400 to-purple-600'
-    }
-  ];
-
-  const departments = [
-    {
-      icon: <HelpCircle className="w-6 h-6" />,
-      title: 'General Support',
-      description: 'Course access, account issues, billing questions',
-      email: 'support@techlinage.com'
-    },
-    {
-      icon: <Users className="w-6 h-6" />,
-      title: 'Student Success',
-      description: 'Learning guidance, career advice, mentorship',
-      email: 'success@techlinage.com'
-    },
-    {
-      icon: <Building2 className="w-6 h-6" />,
-      title: 'Business & Enterprise',
-      description: 'Corporate training, bulk licenses, partnerships',
-      email: 'business@techlinage.com'
-    },
-    {
-      icon: <Globe className="w-6 h-6" />,
-      title: 'Media & Press',
-      description: 'Press inquiries, media kits, company information',
-      email: 'press@techlinage.com'
-    }
-  ];
-
-  const officeLocations = [
-    {
-      city: 'San Francisco',
-      address: '123 Tech Street, Suite 400',
-      postal: 'San Francisco, CA 94105',
-      phone: '+1 (555) 123-4567',
-      isHeadquarters: true
-    },
-    {
-      city: 'New York',
-      address: '456 Learning Ave, Floor 12',
-      postal: 'New York, NY 10001',
-      phone: '+1 (555) 234-5678',
-      isHeadquarters: false
-    },
-    {
-      city: 'London',
-      address: '789 Education Lane',
-      postal: 'London, UK EC1A 1BB',
-      phone: '+44 20 7123 4567',
-      isHeadquarters: false
-    }
-  ];
-
-  const faqItems = [
-    {
-      question: 'How do I reset my password?',
-      answer: 'You can reset your password by clicking the "Forgot Password" link on the login page and following the instructions sent to your email.'
-    },
-    {
-      question: 'Can I get a refund for my course?',
-      answer: 'Yes, we offer a 30-day money-back guarantee for all courses. Contact our support team to process your refund request.'
-    },
-    {
-      question: 'How do I access my certificates?',
-      answer: 'Once you complete a course, your certificate will be available in your profile under the "Certificates" section.'
-    },
-    {
-      question: 'Do you offer corporate training?',
-      answer: 'Yes, we provide customized corporate training solutions. Contact our business team for more information about enterprise packages.'
-    }
-  ];
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-      {/* Hero Section */}
-      <section className="relative py-24 px-4 overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-r from-blue-600/20 to-purple-600/20 backdrop-blur-3xl"></div>
-        <div className="relative max-w-4xl mx-auto text-center">
-          <div className="inline-flex items-center px-4 py-2 bg-white/10 rounded-full text-sm font-medium text-white mb-6 backdrop-blur-sm">
-            <MessageCircle className="w-4 h-4 mr-2 text-blue-400" />
-            We're here to help
-          </div>
-          <h1 className="text-5xl md:text-6xl font-bold text-white mb-6 leading-tight">
-            Get in <span className="bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">Touch</span>
-          </h1>
-          <p className="text-xl text-gray-300 mb-8 leading-relaxed">
-            Have questions about our courses, need technical support, or want to partner with us? 
-            We'd love to hear from you and help you succeed in your learning journey.
-          </p>
-        </div>
-      </section>
+    <main>
+      <PageHeader
+        title="Contact us"
+        description="Questions about courses, help with your account, or interested in working together? Tell us what you need and we’ll point you to the right person."
+      />
 
-      {/* Contact Methods */}
-      <section className="py-16 px-4">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold text-white mb-4">Choose How to Reach Us</h2>
-            <p className="text-xl text-gray-300">Multiple ways to get the support you need, when you need it.</p>
-          </div>
-          
-          <div className="grid md:grid-cols-3 gap-8">
-            {contactMethods.map((method, index) => (
-              <div key={index} className="group bg-white/10 backdrop-blur-sm rounded-2xl p-8 border border-white/10 hover:bg-white/15 transition-all duration-300 hover:transform hover:-translate-y-2">
-                <div className={`inline-flex p-4 rounded-2xl bg-gradient-to-r ${method.color} mb-6 group-hover:scale-110 transition-transform duration-300`}>
-                  <div className="text-white">
-                    {method.icon}
-                  </div>
-                </div>
-                <h3 className="text-2xl font-bold text-white mb-3">{method.title}</h3>
-                <p className="text-gray-300 mb-4">{method.description}</p>
-                <div className="text-blue-400 font-semibold mb-2">{method.contact}</div>
-                <div className="text-sm text-gray-400">{method.responseTime}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Contact Form */}
-      <section className="py-16 px-4 bg-white/5 backdrop-blur-sm">
-        <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold text-white mb-4">Send Us a Message</h2>
-            <p className="text-xl text-gray-300">Fill out the form below and we'll get back to you as soon as possible.</p>
-          </div>
-          
-          <div className="bg-white/10 backdrop-blur-sm rounded-3xl p-8 border border-white/10">
-            {isSubmitted ? (
-              <div className="text-center">
-                <CheckCircle className="w-16 h-16 text-green-400 mx-auto mb-6" />
-                <h3 className="text-2xl font-bold text-white mb-4">Message Sent Successfully!</h3>
-                <p className="text-gray-300">Thank you for contacting us. We'll get back to you within 24-48 hours.</p>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit} className="space-y-6">
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-white mb-2">Full Name *</label>
-                    <input
-                      type="text"
-                      name="name"
-                      value={formData.name}
-                      onChange={handleInputChange}
-                      required
-                      className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:border-blue-400 focus:bg-white/15 transition-all duration-300"
-                      placeholder="Enter your full name"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-white mb-2">Email Address *</label>
-                    <input
-                      type="email"
-                      name="email"
-                      value={formData.email}
-                      onChange={handleInputChange}
-                      required
-                      className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:border-blue-400 focus:bg-white/15 transition-all duration-300"
-                      placeholder="Enter your email address"
-                    />
-                  </div>
-                </div>
-                
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-white mb-2">Subject *</label>
-                    <input
-                      type="text"
-                      name="subject"
-                      value={formData.subject}
-                      onChange={handleInputChange}
-                      required
-                      className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:border-blue-400 focus:bg-white/15 transition-all duration-300"
-                      placeholder="What's this about?"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-white mb-2">Category</label>
-                    <select
-                      name="category"
-                      value={formData.category}
-                      onChange={handleInputChange}
-                      className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white focus:outline-none focus:border-blue-400 focus:bg-white/15 transition-all duration-300"
-                    >
-                      <option value="general">General Inquiry</option>
-                      <option value="support">Technical Support</option>
-                      <option value="billing">Billing Question</option>
-                      <option value="partnership">Partnership</option>
-                      <option value="feedback">Feedback</option>
-                    </select>
-                  </div>
-                </div>
-                
-                <div>
-                  <label className="block text-sm font-semibold text-white mb-2">Message *</label>
-                  <textarea
-                    name="message"
-                    value={formData.message}
-                    onChange={handleInputChange}
-                    required
-                    rows={6}
-                    className="w-full px-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:border-blue-400 focus:bg-white/15 transition-all duration-300 resize-none"
-                    placeholder="Tell us more about your inquiry..."
-                  />
-                </div>
-                
-                <button
-                  type="submit"
-                  className="w-full px-8 py-4 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-purple-700 transform hover:scale-105 transition-all duration-300 shadow-lg hover:shadow-xl flex items-center justify-center"
+      <Section title="Ways to reach us">
+        <div className="grid gap-4 md:grid-cols-3">
+          {contactMethods.map((method) => (
+            <div key={method.title} className="rounded-xl border bg-card p-6">
+              <IconBadge>{method.icon}</IconBadge>
+              <h3 className="mt-4 font-semibold">{method.title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {method.description}
+              </p>
+              {method.href ? (
+                <a
+                  href={method.href}
+                  className="mt-4 block text-sm font-medium underline-offset-4 hover:underline"
                 >
-                  <Send className="w-5 h-5 mr-2" />
-                  Send Message
-                </button>
-              </form>
-            )}
-          </div>
+                  {method.contact}
+                </a>
+              ) : (
+                <p className="mt-4 text-sm font-medium">{method.contact}</p>
+              )}
+              <p className="mt-1 text-sm text-muted-foreground">
+                {method.responseTime}
+              </p>
+            </div>
+          ))}
         </div>
-      </section>
+      </Section>
 
-      {/* Departments */}
-      <section className="py-16 px-4">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold text-white mb-4">Contact by Department</h2>
-            <p className="text-xl text-gray-300">Reach out to the right team for faster, more targeted assistance.</p>
-          </div>
-          
-          <div className="grid md:grid-cols-2 gap-8">
-            {departments.map((dept, index) => (
-              <div key={index} className="bg-white/10 backdrop-blur-sm rounded-2xl p-6 border border-white/10 hover:bg-white/15 transition-all duration-300">
-                <div className="flex items-start">
-                  <div className="text-blue-400 mr-4 mt-1">
-                    {dept.icon}
-                  </div>
-                  <div className="flex-1">
-                    <h3 className="text-xl font-bold text-white mb-2">{dept.title}</h3>
-                    <p className="text-gray-300 mb-3">{dept.description}</p>
-                    <a href={`mailto:${dept.email}`} className="text-blue-400 hover:text-blue-300 font-semibold">
-                      {dept.email}
-                    </a>
-                  </div>
-                </div>
+      <Section
+        muted
+        title="Send us a message"
+        description="We read every message and reply by email."
+      >
+        <div className="max-w-2xl rounded-xl border bg-card p-6 sm:p-8">
+          {isSubmitted ? (
+            <div className="flex flex-col items-center py-6 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10 ring-8 ring-emerald-500/5">
+                <Check className="h-8 w-8 text-emerald-500" aria-hidden="true" />
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Office Locations */}
-      <section className="py-16 px-4 bg-white/5 backdrop-blur-sm">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold text-white mb-4">Our Offices</h2>
-            <p className="text-xl text-gray-300">Visit us at one of our global locations or reach out to your local team.</p>
-          </div>
-          
-          <div className="grid md:grid-cols-3 gap-8">
-            {officeLocations.map((office, index) => (
-              <div key={index} className="bg-white/10 backdrop-blur-sm rounded-2xl p-6 border border-white/10 hover:bg-white/15 transition-all duration-300">
-                <div className="flex items-start mb-4">
-                  <MapPin className="w-6 h-6 text-blue-400 mr-3 mt-1" />
-                  <div>
-                    <h3 className="text-xl font-bold text-white mb-1">
-                      {office.city}
-                      {office.isHeadquarters && (
-                        <span className="ml-2 px-2 py-1 bg-blue-600 text-white text-xs rounded-full">HQ</span>
-                      )}
-                    </h3>
-                    <p className="text-gray-300 text-sm">{office.address}</p>
-                    <p className="text-gray-300 text-sm mb-3">{office.postal}</p>
-                    <div className="flex items-center">
-                      <Phone className="w-4 h-4 text-blue-400 mr-2" />
-                      <span className="text-blue-400 text-sm">{office.phone}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center text-gray-400 text-sm">
-                  <Clock className="w-4 h-4 mr-2" />
-                  Monday - Friday, 9:00 AM - 6:00 PM
-                </div>
+              <h3 className="mt-6 text-xl font-semibold tracking-tight">
+                Message sent
+              </h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                Thanks for getting in touch. We’ll reply within 24–48 hours.
+              </p>
+              <Button
+                variant="outline"
+                className="mt-6 h-11"
+                onClick={() => setIsSubmitted(false)}
+              >
+                Send another message
+              </Button>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-5">
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field id="name" label="Full name">
+                  <input
+                    id="name"
+                    name="name"
+                    type="text"
+                    value={formData.name}
+                    onChange={handleChange}
+                    required
+                    autoComplete="name"
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="email" label="Email address">
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    value={formData.email}
+                    onChange={handleChange}
+                    required
+                    autoComplete="email"
+                    className={inputClass}
+                  />
+                </Field>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      {/* FAQ Section */}
-      <section className="py-16 px-4">
-        <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl font-bold text-white mb-4">Frequently Asked Questions</h2>
-            <p className="text-xl text-gray-300">Quick answers to common questions. Can't find what you're looking for? Contact us!</p>
-          </div>
-          
-          <div className="space-y-6">
-            {faqItems.map((faq, index) => (
-              <div key={index} className="bg-white/10 backdrop-blur-sm rounded-2xl p-6 border border-white/10">
-                <h3 className="text-lg font-semibold text-white mb-3">{faq.question}</h3>
-                <p className="text-gray-300 leading-relaxed">{faq.answer}</p>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <Field id="subject" label="Subject">
+                  <input
+                    id="subject"
+                    name="subject"
+                    type="text"
+                    value={formData.subject}
+                    onChange={handleChange}
+                    required
+                    className={inputClass}
+                  />
+                </Field>
+                <Field id="category" label="Category">
+                  <select
+                    id="category"
+                    name="category"
+                    value={formData.category}
+                    onChange={handleChange}
+                    className={inputClass}
+                  >
+                    {categories.map((c) => (
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
               </div>
-            ))}
-          </div>
-          
-          <div className="text-center mt-8">
-            <button className="px-8 py-4 border-2 border-white/30 text-white rounded-full font-semibold hover:bg-white/10 transition-all duration-300">
-              View All FAQs
-            </button>
-          </div>
-        </div>
-      </section>
 
-      {/* Emergency Support */}
-      <section className="py-16 px-4">
-        <div className="max-w-4xl mx-auto text-center">
-          <div className="bg-gradient-to-r from-red-600/20 to-orange-600/20 backdrop-blur-sm rounded-3xl p-12 border border-red-400/20">
-            <h2 className="text-3xl font-bold text-white mb-4">Need Urgent Help?</h2>
-            <p className="text-xl text-gray-300 mb-6">
-              For critical technical issues affecting your learning or urgent account problems, 
-              contact our emergency support line.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
-              <button className="px-8 py-4 bg-gradient-to-r from-red-600 to-orange-600 text-white rounded-full font-semibold hover:from-red-700 hover:to-orange-700 transform hover:scale-105 transition-all duration-300 shadow-lg hover:shadow-xl">
-                Emergency Support: +1 (555) 911-HELP
-              </button>
-              <div className="text-gray-300 text-sm">
-                Available 24/7 for critical issues
+              <Field id="message" label="Message">
+                <textarea
+                  id="message"
+                  name="message"
+                  rows={6}
+                  value={formData.message}
+                  onChange={handleChange}
+                  required
+                  className="w-full resize-none rounded-md border bg-background px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </Field>
+
+              <Button
+                type="submit"
+                className="h-11 w-full sm:w-auto sm:min-w-40"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Sending
+                  </>
+                ) : (
+                  "Send message"
+                )}
+              </Button>
+            </form>
+          )}
+        </div>
+      </Section>
+
+      <Section
+        title="Contact by department"
+        description="Go straight to the team that can help."
+      >
+        <div className="grid gap-4 md:grid-cols-2">
+          {departments.map((dept) => (
+            <div
+              key={dept.title}
+              className="flex gap-4 rounded-xl border bg-card p-6"
+            >
+              <IconBadge>{dept.icon}</IconBadge>
+              <div className="min-w-0">
+                <h3 className="font-semibold">{dept.title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                  {dept.description}
+                </p>
+                <a
+                  href={`mailto:${dept.email}`}
+                  className="mt-3 inline-block break-all text-sm font-medium underline-offset-4 hover:underline"
+                >
+                  {dept.email}
+                </a>
               </div>
             </div>
-          </div>
+          ))}
         </div>
-      </section>
-    </div>
+      </Section>
+
+      <Section
+        muted
+        title="Our offices"
+        description="Visit us or call your local team."
+      >
+        <div className="grid gap-4 md:grid-cols-3">
+          {officeLocations.map((office) => (
+            <div key={office.city} className="rounded-xl border bg-card p-6">
+              <div className="flex items-center gap-2">
+                <MapPin
+                  className="h-4 w-4 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <h3 className="font-semibold">{office.city}</h3>
+                {office.isHeadquarters && (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                    Headquarters
+                  </span>
+                )}
+              </div>
+              <address className="mt-3 text-sm not-italic leading-relaxed text-muted-foreground">
+                {office.address}
+                <br />
+                {office.postal}
+              </address>
+              <a
+                href={`tel:${office.phone.replace(/[^+\d]/g, "")}`}
+                className="mt-3 block text-sm font-medium underline-offset-4 hover:underline"
+              >
+                {office.phone}
+              </a>
+              <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+                <Clock className="h-4 w-4" aria-hidden="true" />
+                Mon–Fri, 9 AM–6 PM
+              </p>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        title="Frequently asked questions"
+        description="Quick answers to common questions."
+      >
+        <div className="max-w-3xl divide-y rounded-xl border bg-card">
+          {faqItems.map((faq) => (
+            <details key={faq.question} className="group px-6 py-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium [&::-webkit-details-marker]:hidden">
+                {faq.question}
+                <span
+                  aria-hidden="true"
+                  className="text-muted-foreground transition-transform group-open:rotate-45"
+                >
+                  +
+                </span>
+              </summary>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                {faq.answer}
+              </p>
+            </details>
+          ))}
+        </div>
+      </Section>
+
+      <Section>
+        {/* TODO: replace with a real urgent-support number, or remove this block */}
+        <div className="max-w-3xl rounded-xl border border-destructive/30 bg-destructive/5 p-6 sm:p-8">
+          <h2 className="text-lg font-semibold tracking-tight">
+            Urgent problem?
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            For critical technical issues that block your learning, or urgent
+            account problems, call our urgent support line. It’s available
+            around the clock.
+          </p>
+          <Button asChild className="mt-4 h-11">
+            <a href="tel:+15559114357">Call +1 (555) 911-HELP</a>
+          </Button>
+        </div>
+      </Section>
+    </main>
   );
 }
