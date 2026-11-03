@@ -1,66 +1,36 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { sendEmailVerification, type User } from 'firebase/auth'
+import { useState } from 'react'
 import { Loader2, MailCheck } from 'lucide-react'
-import { auth } from '@/lib/firebase-services/firebaseConfig'
 import { useAuth } from '@/context/AuthContext'
 import { ErrorAlert, Notice, SecondaryButton, SubmitButton, stagger } from './Fields'
 import { useCooldown } from './useCoolDown'
 
 export default function EmailVerify() {
-  const { user, loading } = useAuth()
+  const { user, loading, signOut } = useAuth()
   const [error, setError] = useState('')
   const [verified, setVerified] = useState(false)
   const [checking, setChecking] = useState(false)
   const [sent, setSent] = useState(false)
   const [cooldown, setCooldown] = useCooldown()
 
-  // Quietly re-check every 3s. AuthProvider redirects once the user is verified.
-  useEffect(() => {
-    if (!user) return
-    const u = user as User
-    const id = setInterval(async () => {
-      try {
-        await u.reload()
-        if (u.emailVerified) {
-          setVerified(true)
-          clearInterval(id)
-        }
-      } catch (err) {
-        console.error('EmailVerify: verification check failed', err)
-      }
-    }, 3000)
-    return () => clearInterval(id)
-  }, [user])
-
-  const handleResend = async () => {
-    if (!user || (user as User).emailVerified || cooldown > 0) return
-    setError('')
-    setSent(false)
-    try {
-      await sendEmailVerification(user as User)
-      setSent(true)
-      setCooldown(30)
-    } catch (err: any) {
-      console.error('EmailVerify: resend failed', err)
-      setError(
-        err?.code === 'auth/too-many-requests'
-          ? 'Too many requests. Wait a few minutes before trying again.'
-          : 'Could not send the email. Try again.'
-      )
-    }
-  }
-
+  // The AuthProvider polls every 3s on this page and signs out + redirects
+  // once the account is verified. This handler only gives instant feedback.
   const handleCheck = async () => {
     if (!user) return
     setError('')
     setChecking(true)
     try {
-      const u = user as User
-      await u.reload()
-      if (u.emailVerified) setVerified(true)
-      else setError("We haven't seen your verification yet. Open the link in your email, then try again.")
+      const res = await fetch('/api/auth/me', { cache: 'no-store' })
+      if (!res.ok) throw new Error(`me failed: ${res.status}`)
+      const data = await res.json()
+      if (data?.user?.isEmailVerified) {
+        setVerified(true)
+        await new Promise((r) => setTimeout(r, 900))
+        await signOut('/signin/email')
+      } else {
+        setError("We haven't seen your verification yet. Open the link in your email, then try again.")
+      }
     } catch (err) {
       console.error('EmailVerify: manual check failed', err)
       setError('Could not check your status. Try again.')
@@ -69,13 +39,26 @@ export default function EmailVerify() {
     }
   }
 
-  const handleSignOut = async () => {
+  const handleResend = async () => {
+    if (!user || user.isEmailVerified || cooldown > 0) return
+    setError('')
+    setSent(false)
     try {
-      await auth.signOut() // AuthProvider redirects to sign in
+      const res = await fetch('/api/auth/resend-verification', { method: 'POST' })
+      if (res.status === 429) {
+        setError('Too many requests. Wait a few minutes before trying again.')
+        return
+      }
+      if (!res.ok) throw new Error(`resend failed: ${res.status}`)
+      setSent(true)
+      setCooldown(30)
     } catch (err) {
-      console.error('Error signing out:', err)
+      console.error('EmailVerify: resend failed', err)
+      setError('Could not send the email. Try again.')
     }
   }
+
+  const handleSignOut = () => signOut('/signin/email')
 
   if (loading || !user) {
     return (
@@ -112,7 +95,7 @@ export default function EmailVerify() {
       </div>
 
       <div className="space-y-4 text-left">
-        {verified && <Notice>Email verified. Taking you to your dashboard…</Notice>}
+        {verified && <Notice>Email verified. Taking you to sign in…</Notice>}
         {sent && !verified && <Notice>Verification email sent. Check your spam folder too.</Notice>}
         <ErrorAlert message={error} />
       </div>
@@ -144,3 +127,4 @@ export default function EmailVerify() {
     </div>
   )
 }
+

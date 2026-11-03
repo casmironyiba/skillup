@@ -14,8 +14,9 @@ import CourseCardSearch from '@/components/CourseCardSearch'
 
 const HERO_IMAGES = ['/hero1.jpg', '/hero2.jpg', '/hero3.jpg']
 
-// Topic chips filter the featured courses by matching keywords in the title
-// and description. Adjust the keywords to match how you name your courses.
+// Defined outside the component so the array reference is stable across renders
+const PUBLIC_STATUSES = ['Approved', 'Published']
+
 const TOPICS = [
   { id: 'all', label: 'All topics', keywords: [] as string[] },
   { id: 'web', label: 'Web development', keywords: ['web', 'html', 'css'] },
@@ -55,7 +56,8 @@ function CourseGridSkeleton() {
 export default function Landing() {
   const router = useRouter()
   const { user } = useAuth()
-  const { courses, isLoading, error, refetch } = useGetCoursesQuery()
+  // The API now filters by status, so drafts and rejected courses never reach the client
+  const { courses, isLoading, error, refetch } = useGetCoursesQuery({ status: PUBLIC_STATUSES })
 
   const [topic, setTopic] = useState('all')
   const [hovering, setHovering] = useState(false)
@@ -65,18 +67,18 @@ export default function Landing() {
     paused: hovering || userPaused,
   })
 
-  const approved = useMemo(() => (courses ?? []).filter((c) => c.status === 'Approved'), [courses])
+  const available = useMemo(() => courses ?? [], [courses])
 
   const visible = useMemo(() => {
     const keywords = TOPICS.find((t) => t.id === topic)?.keywords ?? []
     const matches = keywords.length
-      ? approved.filter((c) => {
+      ? available.filter((c) => {
           const text = `${c.title ?? ''} ${c.description ?? ''}`.toLowerCase()
           return keywords.some((k) => text.includes(k))
         })
-      : approved
+      : available
     return matches.slice(0, 8)
-  }, [approved, topic])
+  }, [available, topic])
 
   const handleCourseClick = (courseId: string) => router.push(`/search?id=${courseId}`, { scroll: false })
 
@@ -144,9 +146,9 @@ export default function Landing() {
             ))}
             <div aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#0B1020]/85 to-transparent" />
 
-            {!isLoading && approved.length > 0 && (
+            {!isLoading && available.length > 0 && (
               <div className="absolute bottom-4 left-4 rounded-full border border-white/10 bg-[#0B1020]/70 px-3.5 py-1.5 text-xs font-medium text-[#E8ECFF] backdrop-blur">
-                {approved.length} {approved.length === 1 ? 'course' : 'courses'} ready to start
+                {available.length} {available.length === 1 ? 'course' : 'courses'} ready to start
               </div>
             )}
 
@@ -316,3 +318,4 @@ export default function Landing() {
     </MotionConfig>
   )
 }
+

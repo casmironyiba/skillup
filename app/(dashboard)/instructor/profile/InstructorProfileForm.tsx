@@ -1,232 +1,345 @@
 'use client'
-import React, { useState, useEffect } from 'react';
-import {
-  Edit3,
-  Save,
-  Target,
-  GraduationCap,
-  Heart,
-} from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
-import { instructorService, studentService, userService } from '@/lib/firebase-services/user-service';
-import { ArrayField, FormField2 } from '@/components/ui/form';
-import { ProfilePictureUpload } from '@/components/ProfilePictureUpload';
+import React, { useCallback, useEffect, useState } from 'react'
+import { Edit3, Save, Target, GraduationCap, Heart, Award, Languages, Loader2 } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
+import { ArrayField, FormField2 } from '@/components/ui/form'
+import { ProfilePictureUpload } from '@/components/ProfilePictureUpload'
 
-export const InstructorProfileForm = ({ editMode, setEditMode, showNotification }:{editMode:any,setEditMode:any,showNotification:any}) => {
-  const { userData: authUser, updateUser } = useAuth();
-  const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    bio: '',
-    phone: '',
-    dateOfBirth: '',
-    education: '',
-    interests: [],
-    goals: [],
-    socialMedia: {},
-    notes: ''
-  });
+type ListField = 'interests' | 'goals' | 'specializations' | 'certifications' | 'languages'
+
+type ProfileData = {
+  name: string
+  email: string
+  bio: string
+  phone: string
+  notes: string
+  // student
+  dateOfBirth: string
+  education: string
+  interests: string[]
+  goals: string[]
+  // instructor
+  specializations: string[]
+  experience: string
+  certifications: string[]
+  languages: string[]
+  timeZone: string
+  personalWebsite: string
+  linkedinProfile: string
+}
+
+type TextField = Exclude<keyof ProfileData, ListField>
+type EditMode = { profile: boolean; security: boolean }
+
+interface Props {
+  editMode: EditMode
+  setEditMode: React.Dispatch<React.SetStateAction<EditMode>>
+  showNotification: (message: string, type?: string) => void
+}
+
+const EMPTY: ProfileData = {
+  name: '', email: '', bio: '', phone: '', notes: '',
+  dateOfBirth: '', education: '', interests: [], goals: [],
+  specializations: [], experience: '', certifications: [], languages: [],
+  timeZone: '', personalWebsite: '', linkedinProfile: '',
+}
+
+export const InstructorProfileForm = ({ editMode, setEditMode, showNotification }: Props) => {
+  const { userData: authUser, userType, updateUser } = useAuth()
+  const [loading, setLoading] = useState(false)
+  const [fetching, setFetching] = useState(true)
+  const [saved, setSaved] = useState<ProfileData>(EMPTY) // last version stored in the DB
+  const [formData, setFormData] = useState<ProfileData>(EMPTY)
+
+  const isStudent = userType === 'student'
+  const isInstructor = userType === 'instructor'
+
+  const loadProfile = useCallback(async () => {
+    setFetching(true)
+    try {
+      const res = await fetch('/api/users/me/profile')
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.profile) throw new Error(data?.error ?? 'Failed to load profile')
+      setSaved({ ...EMPTY, ...data.profile })
+      setFormData({ ...EMPTY, ...data.profile })
+    } catch (error: any) {
+      console.error('Error loading profile:', error)
+      showNotification(error?.message ?? 'Failed to load profile', 'error')
+    } finally {
+      setFetching(false)
+    }
+  }, [showNotification])
 
   useEffect(() => {
-    if (authUser?.publicMetadata?.userType === 'student') {
-      const metadata = authUser.publicMetadata;
-      const unsafe = authUser.unsafeMetadata;
+    loadProfile()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-      setFormData({
-        name: authUser.name || '',
-        bio: metadata?.bio || '',
-        phone: metadata?.phone || '',
-        dateOfBirth: metadata?.dateOfBirth || '',
-        education: metadata?.education || '',
-        interests: metadata?.interests || [],
-        goals: metadata?.goals || [],
-        socialMedia: unsafe?.socialMedia || {},
-        notes: unsafe?.notes || ''
-      });
-    }
-  }, [authUser]);
+  const handleInputChange = (field: TextField, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }))
+  }
 
-  const handleInputChange = (field, value) => {
-    setFormData(prev => ({
-      ...prev,
-      [field]: value
-    }));
-  };
+  const handleArrayAdd = (field: ListField, value: string) => {
+    const v = value.trim()
+    if (!v) return
+    setFormData(prev =>
+      prev[field].some(x => x.toLowerCase() === v.toLowerCase()) || prev[field].length >= 20
+        ? prev
+        : { ...prev, [field]: [...prev[field], v] }
+    )
+  }
 
-  const handleArrayAdd = (field:any, value:any) => {
-    if (value.trim()) {
-      setFormData(prev => ({
-        ...prev,
-        [field]: [...prev[field], value.trim()]
-      }));
-    }
-  };
+  const handleArrayRemove = (field: ListField, index: number) => {
+    setFormData(prev => ({ ...prev, [field]: prev[field].filter((_, i) => i !== index) }))
+  }
 
-  const handleArrayRemove = (field:any, index:any) => {
-    setFormData(prev => ({
-      ...prev,
-      [field]: prev[field].filter((_, i) => i !== index)
-    }));
-  };
+  const handleCancel = () => {
+    setFormData(saved)
+    setEditMode(prev => ({ ...prev, profile: false }))
+  }
 
   const handleSave = async () => {
-    if (!authUser?.uid) return;
-
-    setLoading(true);
-    try {
-      await userService.updateUserBasicInfo(authUser.uid, {
-        name: formData.name,
-        displayName: formData.name
-      });
-
-      await userService.updateUserAddress(authUser.uid, {
-        // Update address related fields
-      });
-
-      setEditMode((prev:any) => ({ ...prev, profile: false }));
-      showNotification('Profile updated successfully');
-
-      const updatedUser = await userService.getUserById(authUser.uid);
-      if (updatedUser) {
-        updateUser(updatedUser);
-      }
-    } catch (error) {
-      console.error('Error updating profile:', error);
-      showNotification('Failed to update profile', 'error');
-    } finally {
-      setLoading(false);
+    if (!formData.name.trim()) {
+      showNotification('Name is required', 'error')
+      return
     }
-  };
+
+    setLoading(true)
+    try {
+      const { email, ...payload } = formData // email is not editable here
+      const res = await fetch('/api/users/me/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.error ?? 'Failed to update profile')
+
+      setSaved({ ...EMPTY, ...data.profile })
+      setFormData({ ...EMPTY, ...data.profile })
+      if (data.user) updateUser(data.user) // keeps the name in the header etc. in sync
+      setEditMode(prev => ({ ...prev, profile: false }))
+      showNotification('Profile updated successfully')
+    } catch (error: any) {
+      console.error('Error updating profile:', error)
+      showNotification(error?.message ?? 'Failed to update profile', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (fetching) {
+    return (
+      <div className="bg-white rounded-2xl shadow-sm p-6 flex justify-center py-16">
+        <Loader2 className="w-8 h-8 animate-spin text-green-600" />
+      </div>
+    )
+  }
 
   return (
     <div className="bg-white rounded-2xl shadow-sm p-6">
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
             <GraduationCap size={24} className="text-green-600" />
           </div>
           <div>
-            <h2 className="text-2xl font-semibold text-gray-900">Instructor Profile</h2>
-            <p className="text-gray-600">Manage your learning profile and preferences</p>
+            <h2 className="text-2xl font-semibold text-gray-900">
+              {isInstructor ? 'Instructor Profile' : 'My Profile'}
+            </h2>
+            <p className="text-gray-600">Manage your profile and preferences</p>
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            if (editMode.profile) {
-              handleSave();
-            } else {
-              setEditMode((prev:any) => ({ ...prev, profile: true }));
-            }
-          }}
-          disabled={loading}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${editMode.profile
-            ? 'bg-green-600 text-white hover:bg-green-700'
-            : 'bg-blue-600 text-white hover:bg-blue-700'
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
-        >
-          {loading ? (
-            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-          ) : editMode.profile ? (
-            <Save size={16} />
-          ) : (
-            <Edit3 size={16} />
+        <div className="flex gap-2">
+          {editMode.profile && (
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={loading}
+              className="px-4 py-2 rounded-lg font-medium border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Cancel
+            </button>
           )}
-          {loading ? 'Saving...' : editMode.profile ? 'Save Changes' : 'Edit Profile'}
-        </button>
+          <button
+            type="button"
+            onClick={() => (editMode.profile ? handleSave() : setEditMode(prev => ({ ...prev, profile: true })))}
+            disabled={loading}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${editMode.profile ? 'bg-green-600 text-white hover:bg-green-700' : 'bg-blue-600 text-white hover:bg-blue-700'
+              } disabled:opacity-50 disabled:cursor-not-allowed`}
+          >
+            {loading ? (
+              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : editMode.profile ? (
+              <Save size={16} />
+            ) : (
+              <Edit3 size={16} />
+            )}
+            {loading ? 'Saving...' : editMode.profile ? 'Save Changes' : 'Edit Profile'}
+          </button>
+        </div>
       </div>
 
-      {/* Profile Picture Section */}
       <div className="flex justify-center mb-8">
         <ProfilePictureUpload
           currentPhotoURL={authUser?.photoURL}
-          onUploadSuccess={(url) => showNotification('Profile picture updated successfully')}
+          onUploadSuccess={() => showNotification('Profile picture updated successfully')}
           onUploadError={(error) => showNotification(error, 'error')}
         />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Personal Information */}
         <div className="space-y-6">
-          <div>
-            <h3 className="text-lg font-semibold text-gray-900 mb-4">Personal Information</h3>
+          <h3 className="text-lg font-semibold text-gray-900">Personal Information</h3>
+          <div className="space-y-4">
+            <FormField2
+              label="Full Name"
+              value={formData.name}
+              onChange={(v: any) => handleInputChange('name', v)}
+              editMode={editMode.profile}
+              placeholder="Enter your full name"
+            />
+            <FormField2 label="Email" value={formData.email} onChange={() => { }} editMode={false} />
+            <FormField2
+              label="Bio"
+              value={formData.bio}
+              onChange={(v: any) => handleInputChange('bio', v)}
+              editMode={editMode.profile}
+              type="textarea"
+              placeholder="Tell others about yourself..."
+            />
+            <FormField2
+              label="Phone Number"
+              value={formData.phone}
+              onChange={(v: any) => handleInputChange('phone', v)}
+              editMode={editMode.profile}
+              type="tel"
+              placeholder="+234 801 234 5678"
+            />
 
-            <div className="space-y-4">
-              <FormField2
-                label="Full Name"
-                value={formData.name}
-                onChange={(value: any) => handleInputChange('name', value)}
-                editMode={editMode.profile}
-                placeholder="Enter your full name"
-              />
+            {isStudent && (
+              <>
+                <FormField2
+                  label="Date of Birth"
+                  value={formData.dateOfBirth}
+                  onChange={(v: any) => handleInputChange('dateOfBirth', v)}
+                  editMode={editMode.profile}
+                  type="date"
+                />
+                <FormField2
+                  label="Education Level"
+                  value={formData.education}
+                  onChange={(v: any) => handleInputChange('education', v)}
+                  editMode={editMode.profile}
+                  placeholder="e.g., Bachelor's Degree"
+                />
+              </>
+            )}
 
-              <FormField2
-                label="Bio"
-                value={formData.bio}
-                onChange={(value: any) => handleInputChange('bio', value)}
-                editMode={editMode.profile}
-                type="textarea"
-                placeholder="Tell others about yourself and your learning journey..."
-              />
-
-              <FormField2
-                label="Phone Number"
-                value={formData.phone}
-                onChange={(value: any) => handleInputChange('phone', value)}
-                editMode={editMode.profile}
-                type="tel"
-                placeholder="+1 (555) 123-4567"
-              />
-
-              <FormField2
-                label="Date of Birth"
-                value={formData.dateOfBirth}
-                onChange={(value: any) => handleInputChange('dateOfBirth', value)}
-                editMode={editMode.profile}
-                type="date"
-              />
-
-              <FormField2
-                label="Education Level"
-                value={formData.education}
-                onChange={(value: any) => handleInputChange('education', value)}
-                editMode={editMode.profile}
-                placeholder="e.g., High School, Bachelor's Degree, Master's Degree"
-              />
-            </div>
+            {isInstructor && (
+              <>
+                <FormField2
+                  label="Experience"
+                  value={formData.experience}
+                  onChange={(v: any) => handleInputChange('experience', v)}
+                  editMode={editMode.profile}
+                  type="textarea"
+                  placeholder="Summarize your teaching and industry experience..."
+                />
+                <FormField2
+                  label="Time Zone"
+                  value={formData.timeZone}
+                  onChange={(v: any) => handleInputChange('timeZone', v)}
+                  editMode={editMode.profile}
+                  placeholder="e.g., Africa/Lagos"
+                />
+                <FormField2
+                  label="Personal Website"
+                  value={formData.personalWebsite}
+                  onChange={(v: any) => handleInputChange('personalWebsite', v)}
+                  editMode={editMode.profile}
+                  placeholder="https://..."
+                />
+                <FormField2
+                  label="LinkedIn Profile"
+                  value={formData.linkedinProfile}
+                  onChange={(v: any) => handleInputChange('linkedinProfile', v)}
+                  editMode={editMode.profile}
+                  placeholder="https://linkedin.com/in/..."
+                />
+              </>
+            )}
           </div>
         </div>
 
-        {/* Learning Preferences */}
         <div className="space-y-6">
-          <ArrayField
-            label="Interests"
-            items={formData.interests}
-            onAdd={(value: any) => handleArrayAdd('interests', value)}
-            onRemove={(index: number) => handleArrayRemove('interests', index)}
-            editMode={editMode.profile}
-            placeholder="Add interest (e.g., Programming, Design, Marketing)"
-            colorClass="bg-purple-100 text-purple-800"
-            showIcon={Heart}
-          />
+          {isStudent && (
+            <>
+              <ArrayField
+                label="Interests"
+                items={formData.interests}
+                onAdd={(v: any) => handleArrayAdd('interests', v)}
+                onRemove={(i: number) => handleArrayRemove('interests', i)}
+                editMode={editMode.profile}
+                placeholder="Add interest (e.g., Programming, Design)"
+                colorClass="bg-purple-100 text-purple-800"
+                showIcon={Heart}
+              />
+              <ArrayField
+                label="Goals"
+                items={formData.goals}
+                onAdd={(v: any) => handleArrayAdd('goals', v)}
+                onRemove={(i: number) => handleArrayRemove('goals', i)}
+                editMode={editMode.profile}
+                placeholder="Add goal (e.g., Get certified)"
+                colorClass="bg-indigo-100 text-indigo-800"
+                showIcon={Target}
+              />
+            </>
+          )}
 
-          <ArrayField
-            label="Learning Goals"
-            items={formData.goals}
-            onAdd={(value: any) => handleArrayAdd('goals', value)}
-            onRemove={(index: number) => handleArrayRemove('goals', index)}
-            editMode={editMode.profile}
-            placeholder="Add learning goal (e.g., Build a web app, Get certified)"
-            colorClass="bg-indigo-100 text-indigo-800"
-            showIcon={Target}
-          />
+          {isInstructor && (
+            <>
+              <ArrayField
+                label="Specializations"
+                items={formData.specializations}
+                onAdd={(v: any) => handleArrayAdd('specializations', v)}
+                onRemove={(i: number) => handleArrayRemove('specializations', i)}
+                editMode={editMode.profile}
+                placeholder="Add specialization (e.g., React, Data Science)"
+                colorClass="bg-purple-100 text-purple-800"
+                showIcon={Target}
+              />
+              <ArrayField
+                label="Certifications"
+                items={formData.certifications}
+                onAdd={(v: any) => handleArrayAdd('certifications', v)}
+                onRemove={(i: number) => handleArrayRemove('certifications', i)}
+                editMode={editMode.profile}
+                placeholder="Add certification"
+                colorClass="bg-indigo-100 text-indigo-800"
+                showIcon={Award}
+              />
+              <ArrayField
+                label="Languages"
+                items={formData.languages}
+                onAdd={(v: any) => handleArrayAdd('languages', v)}
+                onRemove={(i: number) => handleArrayRemove('languages', i)}
+                editMode={editMode.profile}
+                placeholder="Add language (e.g., English, Yoruba)"
+                colorClass="bg-green-100 text-green-800"
+                showIcon={Languages}
+              />
+            </>
+          )}
 
           <div>
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Additional Notes</h3>
             <FormField2
               label="Personal Notes"
               value={formData.notes}
-              onChange={(value: any) => handleInputChange('notes', value)}
+              onChange={(v: any) => handleInputChange('notes', v)}
               editMode={editMode.profile}
               type="textarea"
               placeholder="Any additional information or notes..."
@@ -235,430 +348,6 @@ export const InstructorProfileForm = ({ editMode, setEditMode, showNotification 
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-// Instructor Stats Component
-// export const InstructorStatsCard = () => {
-//   const { user: authUser } = useAuth();
-//   const [recentActivity, setRecentActivity] = useState([]);
-//   const [loading, setLoading] = useState(true);
-//
-//   useEffect(() => {
-//     const fetchActivity = async () => {
-//       if (authUser?.uid) {
-//         try {
-//           const activity = await instructorService.getRecentActivity(authUser.uid);
-//           setRecentActivity(activity);
-//         } catch (error) {
-//           console.error('Error fetching recent activity:', error);
-//         } finally {
-//           setLoading(false);
-//         }
-//       }
-//     };
-//
-//     fetchActivity();
-//   }, [authUser]);
-//
-//   const profile = authUser?.publicMetadata?.instructorProfile;
-//   const metrics = authUser?.privateMetadata?.instructorMetrics;
-//
-//   const statsCards = [
-//     {
-//       title: 'Total Students',
-//       value: profile?.totalStudents?.toLocaleString() || '0',
-//       icon: Users,
-//       color: 'bg-blue-500',
-//       change: `+${metrics?.newStudents || 0} this month`
-//     },
-//     {
-//       title: 'Total Courses',
-//       value: profile?.totalCourses || '0',
-//       icon: BookOpen,
-//       color: 'bg-green-500',
-//       change: `${authUser?.coursesCreated?.length || 0} created`
-//     },
-//     {
-//       title: 'Average Rating',
-//       value: profile?.rating || '0.0',
-//       icon: Star,
-//       color: 'bg-yellow-500',
-//       change: `${metrics?.totalReviews || 0} reviews`
-//     },
-//     {
-//       title: 'Monthly Earnings',
-//       value: `${metrics?.monthlyEarnings?.toLocaleString() || '0'}`,
-//       icon: DollarSign,
-//       color: 'bg-purple-500',
-//       change: `${metrics?.completionRate || 0}% completion rate`
-//     },
-//     {
-//       title: 'Course Views',
-//       value: metrics?.courseViews?.toLocaleString() || '0',
-//       icon: Eye,
-//       color: 'bg-indigo-500',
-//       change: 'Total views'
-//     },
-//     {
-//       title: 'Completion Rate',
-//       value: `${metrics?.completionRate || 0}%`,
-//       icon: Target,
-//       color: 'bg-rose-500',
-//       change: 'Student completion'
-//     }
-//   ];
-//
-//   return (
-//     <div className="space-y-6">
-//       {/* Stats Grid */}
-//       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-//         {statsCards.map((stat, index) => (
-//           <div key={index} className="bg-white rounded-2xl shadow-sm p-6">
-//             <div className="flex items-center justify-between">
-//               <div>
-//                 <p className="text-sm font-medium text-gray-600 mb-1">{stat.title}</p>
-//                 <p className="text-2xl font-bold text-gray-900">{stat.value}</p>
-//                 <p className="text-xs text-gray-500 mt-1">{stat.change}</p>
-//               </div>
-//               <div className={`w-12 h-12 ${stat.color} rounded-xl flex items-center justify-center`}>
-//                 <stat.icon size={24} className="text-white" />
-//               </div>
-//             </div>
-//           </div>
-//         ))}
-//       </div>
-//
-//       {/* Recent Activity */}
-//       <div className="bg-white rounded-2xl shadow-sm p-6">
-//         <div className="flex items-center gap-3 mb-6">
-//           <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-//             <Activity size={20} className="text-blue-600" />
-//           </div>
-//           <div>
-//             <h3 className="text-lg font-semibold text-gray-900">Recent Activity</h3>
-//             <p className="text-sm text-gray-600">Latest student interactions</p>
-//           </div>
-//         </div>
-//
-//         {loading ? (
-//           <div className="flex items-center justify-center py-8">
-//             <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-//           </div>
-//         ) : recentActivity.length > 0 ? (
-//           <div className="space-y-4">
-//             {recentActivity.map((activity, index) => (
-//               <div key={activity.id || index} className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl">
-//                 <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
-//                   {activity.type === 'enrollment' && <Users size={16} className="text-blue-600" />}
-//                   {activity.type === 'completion' && <CheckCircle size={16} className="text-green-600" />}
-//                   {activity.type === 'review' && <Star size={16} className="text-yellow-600" />}
-//                   {activity.type === 'question' && <BookOpen size={16} className="text-purple-600" />}
-//                 </div>
-//                 <div className="flex-1">
-//                   <p className="font-medium text-gray-900">
-//                     {activity.student} {activity.type === 'enrollment' && 'enrolled in'}
-//                     {activity.type === 'completion' && 'completed'}
-//                     {activity.type === 'review' && 'reviewed'}
-//                     {activity.type === 'question' && 'asked a question in'}
-//                   </p>
-//                   <p className="text-sm text-gray-600">{activity.course}</p>
-//                   {activity.rating && (
-//                     <div className="flex items-center gap-1 mt-1">
-//                       <Star size={12} className="text-yellow-500 fill-current" />
-//                       <span className="text-sm text-gray-600">{activity.rating}/5</span>
-//                     </div>
-//                   )}
-//                 </div>
-//                 <span className="text-xs text-gray-500">
-//                   {activity.time?.toDate?.()?.toLocaleDateString() || 'Recent'}
-//                 </span>
-//               </div>
-//             ))}
-//           </div>
-//         ) : (
-//           <div className="text-center py-8">
-//             <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-//               <Activity size={24} className="text-gray-400" />
-//             </div>
-//             <p className="text-gray-600">No recent activity</p>
-//             <p className="text-sm text-gray-500">Activity will appear here as students interact with your courses</p>
-//           </div>
-//         )}
-//       </div>
-//     </div>
-//   );
-// };
-
-// Instructor Payout Form Component
-// export const InstructorPayoutForm = ({ editMode, setEditMode, showNotification }) => {
-//   const { user: authUser } = useAuth();
-//   const [loading, setLoading] = useState(false);
-//   const [formData, setFormData] = useState({
-//     accountId: '',
-//     routingNumber: '',
-//     accountNumber: '',
-//     minimumPayout: 100,
-//     autoPayoutEnabled: false,
-//     payoutSchedule: 'monthly',
-//     taxId: '',
-//     w9OnFile: false,
-//     taxCountry: 'US'
-//   });
-//
-//   useEffect(() => {
-//     if (authUser?.publicMetadata?.userType === 'instructor') {
-//       const payoutSettings = authUser?.privateMetadata?.payoutSettings || {};
-//       const taxInfo = authUser?.privateMetadata?.taxInfo || {};
-//
-//       setFormData({
-//         accountId: payoutSettings.accountId || '',
-//         routingNumber: payoutSettings.routingNumber || '',
-//         accountNumber: payoutSettings.accountNumber || '',
-//         minimumPayout: payoutSettings.minimumPayout || 100,
-//         autoPayoutEnabled: payoutSettings.autoPayoutEnabled || false,
-//         payoutSchedule: payoutSettings.payoutSchedule || 'monthly',
-//         taxId: taxInfo.taxId || '',
-//         w9OnFile: taxInfo.w9OnFile || false,
-//         taxCountry: taxInfo.taxCountry || 'US'
-//       });
-//     }
-//   }, [authUser]);
-//
-//   const handleSave = async () => {
-//     if (!authUser?.uid) return;
-//     
-//     setLoading(true);
-//     try {
-//       await instructorService.updatePayoutSettings(authUser.uid, {
-//         accountId: formData.accountId,
-//         routingNumber: formData.routingNumber,
-//         accountNumber: formData.accountNumber,
-//         minimumPayout: formData.minimumPayout,
-//         autoPayoutEnabled: formData.autoPayoutEnabled,
-//         payoutSchedule: formData.payoutSchedule
-//       });
-//
-//       await instructorService.updateTaxInfo(authUser.uid, {
-//         taxId: formData.taxId,
-//         w9OnFile: formData.w9OnFile,
-//         taxCountry: formData.taxCountry
-//       });
-//
-//       setEditMode(prev => ({ ...prev, payout: false }));
-//       showNotification('Payout settings updated successfully');
-//     } catch (error) {
-//       console.error('Error updating payout settings:', error);
-//       showNotification('Failed to update payout settings', 'error');
-//     } finally {
-//       setLoading(false);
-//     }
-//   };
-//
-//   return (
-//     <div className="bg-white rounded-2xl shadow-sm p-6">
-//       <div className="flex items-center justify-between mb-6">
-//         <div className="flex items-center gap-3">
-//           <div className="w-12 h-12 bg-green-100 rounded-full flex items-center justify-center">
-//             <DollarSign size={24} className="text-green-600" />
-//           </div>
-//           <div>
-//             <h2 className="text-2xl font-semibold text-gray-900">Payout Settings</h2>
-//             <p className="text-gray-600">Manage your payment and tax information</p>
-//           </div>
-//         </div>
-//         
-//         <button
-//           onClick={() => {
-//             if (editMode.payout) {
-//               handleSave();
-//             } else {
-//               setEditMode(prev => ({ ...prev, payout: true }));
-//             }
-//           }}
-//           disabled={loading}
-//           className={`flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors ${
-//             editMode.payout
-//               ? 'bg-green-600 text-white hover:bg-green-700'
-//               : 'bg-blue-600 text-white hover:bg-blue-700'
-//           } disabled:opacity-50 disabled:cursor-not-allowed`}
-//         >
-//           {loading ? (
-//             <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-//           ) : editMode.payout ? (
-//             <Save size={16} />
-//           ) : (
-//             <Edit3 size={16} />
-//           )}
-//           {loading ? 'Saving...' : editMode.payout ? 'Save Changes' : 'Edit Settings'}
-//         </button>
-//       </div>
-//
-//       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-//         {/* Bank Account Info */}
-//         <div>
-//           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-//             <Bank size={20} />
-//             Bank Account Information
-//           </h3>
-//           
-//           <div className="space-y-4">
-//             <FormField
-//               label="Account ID / Name"
-//               value={formData.accountId}
-//               onChange={(value) => setFormData(prev => ({ ...prev, accountId: value }))}
-//               editMode={editMode.payout}
-//               placeholder="Bank account name or ID"
-//             />
-//
-//             <FormField
-//               label="Routing Number"
-//               value={formData.routingNumber}
-//               onChange={(value) => setFormData(prev => ({ ...prev, routingNumber: value }))}
-//               editMode={editMode.payout}
-//               placeholder="9-digit routing number"
-//             />
-//
-//             <FormField
-//               label="Account Number"
-//               value={formData.accountNumber}
-//               onChange={(value) => setFormData(prev => ({ ...prev, accountNumber: value }))}
-//               editMode={editMode.payout}
-//               placeholder="Account number"
-//             />
-//           </div>
-//         </div>
-//
-//         {/* Payout Preferences */}
-//         <div>
-//           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-//             <CreditCard size={20} />
-//             Payout Preferences
-//           </h3>
-//           
-//           <div className="space-y-4">
-//             <div>
-//               <label className="block text-sm font-medium text-gray-700 mb-2">Minimum Payout Amount</label>
-//               {editMode.payout ? (
-//                 <div className="relative">
-//                   <span className="absolute left-3 top-2 text-gray-500">$</span>
-//                   <input
-//                     type="number"
-//                     value={formData.minimumPayout}
-//                     onChange={(e) => setFormData(prev => ({ ...prev, minimumPayout: Number(e.target.value) }))}
-//                     min={50}
-//                     max={1000}
-//                     className="w-full pl-8 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-//                   />
-//                 </div>
-//               ) : (
-//                 <p className="text-gray-900">${formData.minimumPayout}</p>
-//               )}
-//             </div>
-//
-//             <div>
-//               <label className="block text-sm font-medium text-gray-700 mb-2">Payout Schedule</label>
-//               {editMode.payout ? (
-//                 <select
-//                   value={formData.payoutSchedule}
-//                   onChange={(e) => setFormData(prev => ({ ...prev, payoutSchedule: e.target.value }))}
-//                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-//                 >
-//                   <option value="weekly">Weekly</option>
-//                   <option value="monthly">Monthly</option>
-//                   <option value="quarterly">Quarterly</option>
-//                 </select>
-//               ) : (
-//                 <p className="text-gray-900 capitalize">{formData.payoutSchedule}</p>
-//               )}
-//             </div>
-//
-//             <div>
-//               <label className="flex items-center gap-2">
-//                 {editMode.payout ? (
-//                   <input
-//                     type="checkbox"
-//                     checked={formData.autoPayoutEnabled}
-//                     onChange={(e) => setFormData(prev => ({ ...prev, autoPayoutEnabled: e.target.checked }))}
-//                     className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
-//                   />
-//                 ) : (
-//                   <div className={`w-4 h-4 rounded ${formData.autoPayoutEnabled ? 'bg-blue-600' : 'bg-gray-300'}`} />
-//                 )}
-//                 <span className="text-sm font-medium text-gray-700">Enable automatic payouts</span>
-//               </label>
-//             </div>
-//           </div>
-//         </div>
-//
-//         {/* Tax Information */}
-//         <div className="lg:col-span-2">
-//           <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2">
-//             <Shield size={20} />
-//             Tax Information
-//           </h3>
-//           
-//           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-//             <FormField
-//               label="Tax ID / SSN"
-//               value={formData.taxId}
-//               onChange={(value) => setFormData(prev => ({ ...prev, taxId: value }))}
-//               editMode={editMode.payout}
-//               placeholder="Tax identification number"
-//             />
-//
-//             <div>
-//               <label className="block text-sm font-medium text-gray-700 mb-2">Tax Country</label>
-//               {editMode.payout ? (
-//                 <select
-//                   value={formData.taxCountry}
-//                   onChange={(e) => setFormData(prev => ({ ...prev, taxCountry: e.target.value }))}
-//                   className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-//                 >
-//                   <option value="US">United States</option>
-//                   <option value="CA">Canada</option>
-//                   <option value="UK">United Kingdom</option>
-//                   <option value="AU">Australia</option>
-//                   <option value="DE">Germany</option>
-//                   <option value="FR">France</option>
-//                 </select>
-//               ) : (
-//                 <p className="text-gray-900">{formData.taxCountry}</p>
-//               )}
-//             </div>
-//           </div>
-//
-//           <div className="mt-4">
-//             <label className="flex items-center gap-2">
-//               {editMode.payout ? (
-//                 <input
-//                   type="checkbox"
-//                   checked={formData.w9OnFile}
-//                   onChange={(e) => setFormData(prev => ({ ...prev, w9OnFile: e.target.checked }))}
-//                   className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
-//                 />
-//               ) : (
-//                 <div className={`w-4 h-4 rounded ${formData.w9OnFile ? 'bg-blue-600' : 'bg-gray-300'}`} />
-//               )}
-//               <span className="text-sm font-medium text-gray-700">W-9 form on file</span>
-//             </label>
-//           </div>
-//         </div>
-//       </div>
-//
-//       {/* Security Notice */}
-//       <div className="mt-8 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-//         <div className="flex items-start gap-3">
-//           <Shield size={20} className="text-blue-600 mt-0.5" />
-//           <div>
-//             <h4 className="text-sm font-medium text-blue-900 mb-1">Security Notice</h4>
-//             <p className="text-sm text-blue-700">
-//               Your payment and tax information is encrypted and stored securely. We never share this information 
-//               with third parties except as required for payment processing and tax reporting.
-//             </p>
-//           </div>
-//         </div>
-//       </div>
-//     </div>
-//   );
-// };

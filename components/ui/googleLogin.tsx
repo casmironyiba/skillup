@@ -1,10 +1,39 @@
 'use client'
 
-import React, { useState } from 'react'
-import { signInWithPopup } from 'firebase/auth'
+import React, { useCallback, useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { auth, provider } from '@/lib/firebase-services/firebaseConfig'
+import { useAuth } from '@/context/AuthContext'
+import type { IUser } from '@/types/user'
+
+declare global {
+  interface Window {
+    google?: any
+  }
+}
+
+const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID
+const GIS_SRC = 'https://accounts.google.com/gsi/client'
+
+// Load Google's script once, shared by every button on the page
+let gisPromise: Promise<void> | null = null
+function loadGis(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'))
+  if (window.google?.accounts?.oauth2) return Promise.resolve()
+  gisPromise ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = GIS_SRC
+    script.async = true
+    script.defer = true
+    script.onload = () => resolve()
+    script.onerror = () => {
+      gisPromise = null
+      reject(new Error('Failed to load Google sign-in'))
+    }
+    document.head.appendChild(script)
+  })
+  return gisPromise
+}
 
 function GoogleG() {
   return (
@@ -29,29 +58,79 @@ function GoogleG() {
   )
 }
 
-// Errors that just mean "the user closed the popup": no message needed
-const SILENT_ERRORS = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request'])
+type Props = React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** Called after the session is created, e.g. to continue a checkout flow */
+  onSuccess?: (user: IUser) => void
+}
 
-const GoogleLogin = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
-  ({ className = '', ...props }, ref) => {
+const GoogleLogin = React.forwardRef<HTMLButtonElement, Props>(
+  ({ className = '', onSuccess, ...props }, ref) => {
+    const { updateUser } = useAuth()
     const [loading, setLoading] = useState(false)
 
-    const handleGoogleLogin = async () => {
+    // Preload Google's script so the popup can open instantly inside the click (popup blockers)
+    useEffect(() => {
+      loadGis().catch((err) => console.error(err))
+    }, [])
+
+    const finishSignIn = useCallback(
+      async (code: string) => {
+        try {
+          const res = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code }),
+          })
+          const data = await res.json().catch(() => null)
+          if (!res.ok || !data?.user) throw new Error(data?.error ?? 'Google sign-in failed')
+
+          updateUser(data.user) // AuthContext then handles the redirect
+          onSuccess?.(data.user)
+        } catch (error: any) {
+          console.error('Google login failed:', error)
+          toast.error(error?.message || 'Google sign-in failed. Try again.')
+        } finally {
+          setLoading(false)
+        }
+      },
+      [updateUser, onSuccess]
+    )
+
+    const handleGoogleLogin = () => {
       if (loading) return
-      setLoading(true)
-      try {
-        await signInWithPopup(auth, provider)
-      } catch (error: any) {
-        if (SILENT_ERRORS.has(error?.code)) return
-        console.error('Google login failed:', error?.code ?? error)
-        toast.error(
-          error?.code === 'auth/popup-blocked'
-            ? 'Your browser blocked the Google sign-in window. Allow pop-ups and try again.'
-            : 'Google sign-in failed. Try again.'
-        )
-      } finally {
-        setLoading(false)
+
+      if (!CLIENT_ID) {
+        toast.error('Google sign-in is not configured.')
+        return
       }
+      if (!window.google?.accounts?.oauth2) {
+        toast.error('Google is still loading. Try again in a moment.')
+        loadGis().catch((err) => console.error(err))
+        return
+      }
+
+      setLoading(true)
+
+      // Must run synchronously inside the click so browsers allow the popup
+      const client = window.google.accounts.oauth2.initCodeClient({
+        client_id: CLIENT_ID,
+        scope: 'openid email profile',
+        ux_mode: 'popup',
+        callback: (response: { code?: string; error?: string }) => {
+          if (response.error || !response.code) {
+            setLoading(false) // user denied or closed it: no message needed
+            return
+          }
+          finishSignIn(response.code)
+        },
+        error_callback: (err: { type?: string }) => {
+          setLoading(false)
+          if (err?.type === 'popup_failed_to_open') {
+            toast.error('Your browser blocked the Google sign-in window. Allow pop-ups and try again.')
+          }
+        },
+      })
+      client.requestCode()
     }
 
     return (

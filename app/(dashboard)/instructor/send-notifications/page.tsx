@@ -7,20 +7,6 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter } from 'next/navigation';
-import {
-  collection,
-  getDocs,
-  query,
-  where,
-  orderBy,
-  limit,
-  serverTimestamp,
-  writeBatch,
-  doc,
-  addDoc,
-} from 'firebase/firestore';
-import { db } from '@/lib/firebase-services/firebaseConfig';
-import { ICourse } from '@/types/user';
 
 // ─────────────────────────────────────────────
 // Types
@@ -32,8 +18,22 @@ interface EnrolledStudent {
   studentEmail?: string;
 }
 
-interface CourseWithStudents extends ICourse {
+interface CourseWithStudents {
+  id: string;
+  title: string;
+  description?: string;
   enrolledStudents: EnrolledStudent[];
+}
+
+interface NotificationLog {
+  id: string;
+  title: string;
+  message: string;
+  priority: string;
+  recipientType: 'course-students' | 'selected-students';
+  courseId: string;
+  recipientCount: number;
+  createdAt: string;
 }
 
 interface FormData {
@@ -55,8 +55,6 @@ const INITIAL_FORM: FormData = {
   courseId: '',
 };
 
-const BATCH_SIZE = 499; // Firestore max is 500 ops per batch
-
 // ─────────────────────────────────────────────
 // Component
 // ─────────────────────────────────────────────
@@ -69,7 +67,7 @@ export default function InstructorNotificationDashboard() {
 
   const [loading, setLoading] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
-  const [logs, setLogs] = useState<any[]>([]);
+  const [logs, setLogs] = useState<NotificationLog[]>([]);
   const [courses, setCourses] = useState<CourseWithStudents[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [notificationType, setNotificationType] = useState<'course' | 'individual'>('course');
@@ -83,11 +81,17 @@ export default function InstructorNotificationDashboard() {
   const availableStudents: EnrolledStudent[] = selectedCourse?.enrolledStudents ?? [];
   const totalStudents = courses.reduce((sum, c) => sum + (c.enrolledStudents?.length ?? 0), 0);
 
+  // ─── Helpers ─────────────────────────────────
+
+  const showAlert = useCallback((type: 'success' | 'error', message: string, autoDismiss = true) => {
+    setAlert({ type, message });
+    if (autoDismiss) setTimeout(() => setAlert(null), type === 'error' ? 5000 : 3000);
+  }, []);
+
   // ─── Auth guard ───────────────────────────────
 
   useEffect(() => {
     if (!authLoading && userType !== 'instructor') {
-      // FIX: redirect away from instructor area, not back to same page
       router.push('/dashboard');
     }
   }, [authLoading, userType, router]);
@@ -95,55 +99,24 @@ export default function InstructorNotificationDashboard() {
   // ─── Load data ────────────────────────────────
 
   const loadData = useCallback(async () => {
-    if (!userData?.uid) return;
     setDataLoading(true);
-
     try {
-      // Load instructor's courses
-      const coursesSnapshot = await getDocs(
-        query(collection(db, 'courses'), where('instructorId', '==', userData.uid))
-      );
-
-      const coursesData: CourseWithStudents[] = coursesSnapshot.docs.map(docSnap => ({
-        id: docSnap.id,
-        ...(docSnap.data() as ICourse),
-        enrolledStudents: (docSnap.data().enrolledStudents ?? []) as EnrolledStudent[],
-      }));
-
-      setCourses(coursesData);
-
-      // FIX: Store instructor logs in a flat 'instructorNotifications' collection
-      // instead of a subcollection path (notifications/system/instructorNotifications)
-      // which is inconsistent with the rest of the notification architecture
-      const logsSnapshot = await getDocs(
-        query(
-          collection(db, 'instructorNotifications'),
-          where('createdBy', '==', userData.uid),
-          orderBy('createdAt', 'desc'),
-          limit(50)
-        )
-      );
-
-      setLogs(
-        logsSnapshot.docs.map(docSnap => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-          createdAt: docSnap.data().createdAt?.toDate?.() ?? new Date(),
-        }))
-      );
+      const res = await fetch('/api/instructor/notifications');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? 'Failed to load data');
+      setCourses(data.courses ?? []);
+      setLogs(data.logs ?? []);
     } catch (error) {
       console.error('Error loading data:', error);
       showAlert('error', 'Failed to load data');
     } finally {
       setDataLoading(false);
     }
-  }, [userData?.uid]);
+  }, [showAlert]);
 
   useEffect(() => {
-    if (userType === 'instructor' && userData?.uid) {
-      loadData();
-    }
-  }, [userData?.uid, userType, loadData]);
+    if (userType === 'instructor') loadData();
+  }, [userType, loadData]);
 
   // ─── Reset student selection when course changes ──
 
@@ -151,12 +124,7 @@ export default function InstructorNotificationDashboard() {
     setSelectedStudents([]);
   }, [formData.courseId]);
 
-  // ─── Helpers ─────────────────────────────────
-
-  const showAlert = (type: 'success' | 'error', message: string, autoDismiss = true) => {
-    setAlert({ type, message });
-    if (autoDismiss) setTimeout(() => setAlert(null), type === 'error' ? 5000 : 3000);
-  };
+  // ─── Modal helpers ───────────────────────────
 
   const resetModal = () => {
     setFormData(INITIAL_FORM);
@@ -197,7 +165,6 @@ export default function InstructorNotificationDashboard() {
   // ─── Submit ───────────────────────────────────
 
   const handleSubmit = async () => {
-    // Validation
     if (!formData.title.trim()) return showAlert('error', 'Please enter a title');
     if (!formData.message.trim()) return showAlert('error', 'Please enter a message');
     if (!formData.courseId) return showAlert('error', 'Please select a course');
@@ -206,74 +173,36 @@ export default function InstructorNotificationDashboard() {
     if (notificationType === 'individual' && selectedStudents.length === 0) {
       return showAlert('error', 'Please select at least one student');
     }
-
-    // Determine target students
-    const allEnrolled = selectedCourse.enrolledStudents ?? [];
-
-    if (allEnrolled.length === 0) {
+    if ((selectedCourse.enrolledStudents ?? []).length === 0) {
       return showAlert('error', 'No students enrolled in this course');
     }
-
-    const studentsToNotify: EnrolledStudent[] =
-      notificationType === 'individual'
-        ? allEnrolled.filter(s => selectedStudents.includes(s.userId))
-        : allEnrolled;
-
-    const recipientType = notificationType === 'individual' ? 'selected-students' : 'course-students';
 
     setLoading(true);
     setAlert(null);
 
     try {
-      // Step 1: Create instructor notification log in flat 'instructorNotifications' collection
-      const logRef = await addDoc(collection(db, 'instructorNotifications'), {
-        title: formData.title.trim(),
-        message: formData.message.trim(),
-        recipientType,
-        courseId: formData.courseId,
-        courseName: selectedCourse.title ?? '',
-        priority: formData.priority,
-        recipientCount: studentsToNotify.length,
-        recipientIds: studentsToNotify.map(s => s.userId),
-        selectedStudents: notificationType === 'individual' ? selectedStudents : null,
-        createdAt: serverTimestamp(),
-        createdBy: userData?.uid,
-        createdByName: userData?.name ?? 'Instructor',
-        createdByRole: 'instructor',
+      // The server verifies the course is yours and works out the recipients
+      const res = await fetch('/api/instructor/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: formData.title,
+          message: formData.message,
+          priority: formData.priority,
+          courseId: formData.courseId,
+          audience: notificationType,
+          userIds: notificationType === 'individual' ? selectedStudents : undefined,
+        }),
       });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error ?? 'Failed to send');
 
-      // Step 2: Write user notifications in batches of 499
-      // FIX: Guard against Firestore's 500-op batch limit for large courses
-      for (let i = 0; i < studentsToNotify.length; i += BATCH_SIZE) {
-        const batch = writeBatch(db);
-        const chunk = studentsToNotify.slice(i, i + BATCH_SIZE);
+      showAlert(
+        'success',
+        `Notification sent to ${data.recipients} student${data.recipients !== 1 ? 's' : ''}`,
+        false
+      );
 
-        chunk.forEach(student => {
-          const notifRef = doc(collection(db, 'userNotifications'));
-          batch.set(notifRef, {
-            userId: student.userId,
-            type: 'instructor',
-            sourceId: logRef.id,
-            title: formData.title.trim(),
-            message: formData.message.trim(),
-            recipientType,
-            courseId: formData.courseId,
-            courseName: selectedCourse.title ?? '',
-            priority: formData.priority,
-            isRead: false,
-            createdAt: serverTimestamp(),
-            createdBy: userData?.uid,
-            createdByName: userData?.name ?? 'Instructor',
-            createdByRole: 'instructor',
-          });
-        });
-
-        await batch.commit();
-      }
-
-      showAlert('success', `Notification sent to ${studentsToNotify.length} student${studentsToNotify.length !== 1 ? 's' : ''}`, false);
-
-      // Close modal after brief delay, then reload logs
       setTimeout(async () => {
         handleCloseModal();
         await loadData();
@@ -299,6 +228,12 @@ export default function InstructorNotificationDashboard() {
   if (userType !== 'instructor') return null;
 
   // ─── Render ───────────────────────────────────
+
+  const stats = [
+    { label: 'Notifications Sent', value: logs.length, icon: Send, box: 'bg-blue-100', ico: 'text-blue-600' },
+    { label: 'My Courses', value: courses.length, icon: BookOpen, box: 'bg-green-100', ico: 'text-green-600' },
+    { label: 'Total Students', value: totalStudents, icon: GraduationCap, box: 'bg-purple-100', ico: 'text-purple-600' },
+  ];
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-blue-50 p-6">
@@ -339,19 +274,15 @@ export default function InstructorNotificationDashboard() {
 
         {/* Stats */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-          {[
-            { label: 'Notifications Sent', value: logs.length, icon: Send, color: 'blue' },
-            { label: 'My Courses', value: courses.length, icon: BookOpen, color: 'green' },
-            { label: 'Total Students', value: totalStudents, icon: GraduationCap, color: 'purple' },
-          ].map(({ label, value, icon: Icon, color }) => (
+          {stats.map(({ label, value, icon: Icon, box, ico }) => (
             <div key={label} className="bg-white rounded-xl shadow p-6">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-gray-600 text-sm">{label}</p>
                   <p className="text-3xl font-bold text-gray-900 mt-1">{value}</p>
                 </div>
-                <div className={`bg-${color}-100 p-3 rounded-lg`}>
-                  <Icon className={`w-6 h-6 text-${color}-600`} />
+                <div className={`${box} p-3 rounded-lg`}>
+                  <Icon className={`w-6 h-6 ${ico}`} />
                 </div>
               </div>
             </div>
@@ -378,7 +309,7 @@ export default function InstructorNotificationDashboard() {
                     <BookOpen className="w-5 h-5 text-green-600" />
                     <h3 className="font-semibold text-gray-900">{course.title}</h3>
                   </div>
-                  <p className="text-gray-600 text-sm mb-2">{course.description ?? 'No description available'}</p>
+                  <p className="text-gray-600 text-sm mb-2">{course.description || 'No description available'}</p>
                   <div className="flex items-center gap-2 text-sm text-gray-500">
                     <GraduationCap className="w-4 h-4" />
                     <span>{course.enrolledStudents?.length ?? 0} students enrolled</span>
@@ -440,7 +371,6 @@ export default function InstructorNotificationDashboard() {
         {/* ── Send Notification Modal ── */}
         {isOpen && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-            {/* FIX: bg-light → bg-white (bg-light is not a valid Tailwind class) */}
             <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
 
               {/* Modal header */}
@@ -584,6 +514,7 @@ export default function InstructorNotificationDashboard() {
                   <input
                     type="text"
                     value={formData.title}
+                    maxLength={120}
                     onChange={e => setFormData(prev => ({ ...prev, title: e.target.value }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500"
                     placeholder="e.g., Assignment Due Tomorrow"
@@ -598,12 +529,13 @@ export default function InstructorNotificationDashboard() {
                   </label>
                   <textarea
                     value={formData.message}
+                    maxLength={2000}
                     onChange={e => setFormData(prev => ({ ...prev, message: e.target.value }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 h-32 resize-none"
                     placeholder="Enter your message..."
                     disabled={loading}
                   />
-                  <p className="text-xs text-gray-400 mt-1 text-right">{formData.message.length} characters</p>
+                  <p className="text-xs text-gray-400 mt-1 text-right">{formData.message.length} / 2000</p>
                 </div>
 
                 {/* Actions */}
@@ -645,5 +577,3 @@ export default function InstructorNotificationDashboard() {
     </div>
   );
 }
-
-

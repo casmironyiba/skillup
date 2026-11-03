@@ -2,7 +2,6 @@ import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 import * as z from "zod";
 import React from 'react';
-import { Timestamp } from "firebase/firestore";
 
 // async function fetchCoursesAPI(category: string) {
 //   const coursesRef = collection(db, "courses");
@@ -363,9 +362,11 @@ const customDataGridStyles = {
 //   return updatedSections;
 // };
 
-const keyDown = (refElement: any) => (event: any) => {
-  if (event.keys === 'Enter') {
-    refElement.curreny.focus()
+// Moves focus to the given element when Enter is pressed (e.g. jump to the next input)
+const keyDown = (refElement: React.RefObject<HTMLElement | null>) => (event: React.KeyboardEvent) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    refElement.current?.focus();
   }
 };
 
@@ -379,25 +380,18 @@ const resetFormFields = (fields: ResetFields, defaultValues: Record<string, any>
   });
 };
 
-function convertTimestamps(obj: any): any {
-  if (Array.isArray(obj)) {
-    return obj.map(convertTimestamps);
-  }
-
-  if (obj && typeof obj === 'object') {
+// Turns Date objects into ISO strings, recursively.
+// (API responses are already serialized, so this is only needed for data built on the client.)
+function convertTimestamps(data: any): any {
+  if (data === null || data === undefined) return data;
+  if (data instanceof Date) return data.toISOString();
+  if (Array.isArray(data)) return data.map(convertTimestamps);
+  if (typeof data === 'object') {
     const result: Record<string, any> = {};
-    for (const key in obj) {
-      const value = obj[key];
-      if (value instanceof Timestamp) {
-        result[key] = value.toDate().toISOString(); // or `.getTime()` for number
-      } else {
-        result[key] = convertTimestamps(value);
-      }
-    }
+    for (const key of Object.keys(data)) result[key] = convertTimestamps(data[key]);
     return result;
   }
-
-  return obj;
+  return data;
 }
 
 function capitalize(str: string | undefined | null): string {
@@ -422,39 +416,14 @@ const isPasswordThesame = (
   }
 };
 
-function serializeFirestoreData(data: any): any {
-  if (data === null || data === undefined) {
-    return data;
-  }
-
-  if (data.toDate && typeof data.toDate === 'function') {
-    // Handle Firestore Timestamp
-    return data.toDate().toISOString();
-  }
-
-  if (Array.isArray(data)) {
-    return data.map(serializeFirestoreData);
-  }
-
-  if (typeof data === 'object') {
-    const serialized: any = {};
-    for (const key in data) {
-      if (data.hasOwnProperty(key)) {
-        serialized[key] = serializeFirestoreData(data[key]);
-      }
-    }
-    return serialized;
-  }
-
-  return data;
-}
+/** @deprecated Firestore is gone; kept as an alias so old imports still work. */
+const serializeFirestoreData = convertTimestamps;
 
 const toDate = (date: any): Date => {
   if (!date) return new Date();
-  if (typeof date?.toDate === 'function') return date.toDate(); // Firestore Timestamp
-  if (typeof date?.seconds === 'number') return new Date(date.seconds * 1000); // plain { seconds, nanoseconds }
   if (date instanceof Date) return date;
-  const parsed = new Date(date);
+  if (typeof date?.seconds === 'number') return new Date(date.seconds * 1000); // legacy exported { seconds, nanoseconds }
+  const parsed = new Date(date); // ISO strings and epoch numbers from the API
   return isNaN(parsed.getTime()) ? new Date() : parsed;
 };
 
@@ -469,3 +438,4 @@ const formatCurrency = (amount: number = 0, currency: string = 'USD'): string =>
 
 
 export { serializeFirestoreData, isPasswordThesame, customDataGridStyles, courseCategories, NAVBAR_HEIGHT, convertToSubCurrency, customStyles, countries, priceSchema, formatPrice, centsToDollars, capitalize, getInitial, convertTimestamps, resetFormFields, keyDown, cn, toDate, formatDate, formatCurrency }
+

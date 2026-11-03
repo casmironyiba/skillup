@@ -1,30 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import {
-  sendNotification,
-  getNotificationLogs,
-  getUserCounts,
-  getInstructorCourses,
-} from '@/actions/notifications';
-import {
-  collection,
-  query,
-  where,
-  orderBy,
-  onSnapshot,
-  getDocs,
-  doc,
-  updateDoc,
-  deleteDoc,
-  writeBatch,
-  Timestamp,
-  QueryConstraint,
-} from 'firebase/firestore';
-import { db } from '@/lib/firebase-services/firebaseConfig';
 
 // ─────────────────────────────────────────────
-// Types
+// Types (unchanged)
 // ─────────────────────────────────────────────
 
 export interface UserNotification {
@@ -88,155 +67,126 @@ export interface UseNotificationsOptions {
 // Helpers
 // ─────────────────────────────────────────────
 
-const parseUserNotif = (docSnap: any): UserNotification => ({
-  id: docSnap.id,
-  ...docSnap.data(),
-  createdAt: docSnap.data().createdAt?.toDate?.() ?? new Date(),
-});
+const POLL_MS = 10_000;
 
-const parseAdminNotif = (docSnap: any): AdminNotification => ({
-  id: docSnap.id,
-  ...docSnap.data(),
-  createdAt: docSnap.data().createdAt?.toDate?.() ?? new Date(),
-});
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, { cache: 'no-store', ...init });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(json?.error ?? json?.message ?? 'Request failed');
+  return json as T;
+}
+
+const withDate = <T extends { createdAt: any }>(n: T) => ({ ...n, createdAt: new Date(n.createdAt) });
+
+// Poll-based replacement for onSnapshot. Runs once immediately, then on an interval
+// (skipped while the tab is hidden) and again when the tab becomes visible.
+// Returns an unsubscribe function, like onSnapshot did.
+function poll<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  onData: (data: T) => void,
+  onError?: (err: Error) => void,
+  intervalMs = POLL_MS
+) {
+  let stopped = false;
+  let controller: AbortController | null = null;
+
+  const tick = async (force = false) => {
+    if (stopped) return;
+    if (!force && document.visibilityState === 'hidden') return;
+    controller?.abort();
+    controller = new AbortController();
+    try {
+      const data = await load(controller.signal);
+      if (!stopped) onData(data);
+    } catch (err: any) {
+      if (err?.name !== 'AbortError' && !stopped) onError?.(err);
+    }
+  };
+
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') tick();
+  };
+
+  tick(true);
+  const id = setInterval(tick, intervalMs);
+  document.addEventListener('visibilitychange', onVisible);
+
+  return () => {
+    stopped = true;
+    controller?.abort();
+    clearInterval(id);
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+}
 
 // ─────────────────────────────────────────────
-// Module-level listener functions
-// Defined OUTSIDE the hook — never recreated on render.
-// Accept callbacks so the hook can wire its own state setters.
+// Module-level listeners (same names and signatures as before).
+// The uid argument is kept for compatibility; the server uses the session.
 // ─────────────────────────────────────────────
 
-export function listenUserNotifications(
-  uid: string,
-  onData: (notifs: UserNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'userNotifications'),
-    where('userId', '==', uid),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseUserNotif)), onError);
-}
+type UserFilter = 'unread' | 'individual' | 'broadcast' | undefined;
+type OnUserData = (notifs: UserNotification[], unreadCount?: number) => void;
 
-export function listenStudentNotifications(
-  uid: string,
-  onData: (notifs: UserNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'userNotifications'),
-    where('userId', '==', uid),
-    orderBy('createdAt', 'desc')
-    // NOTE: 'recipient' in [...] filter removed intentionally.
-    // Instructor notifications store type:'instructor' not recipient:'students'.
-    // Filtering by recipient would exclude instructor-sent notifs from student bell.
-    // All userNotifications docs for this userId are already correctly targeted
-    // because the sender only creates docs for the intended recipients.
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map(parseUserNotif)),
-    (err) => { console.error('Firestore student listener error:', err); onError?.(err); }
+function listenUser(filter: UserFilter, onData: OnUserData, onError?: (err: Error) => void) {
+  return poll(
+    async (signal) => {
+      const qs = filter ? `?filter=${filter}` : '';
+      const { notifications, unreadCount } = await api<{ notifications: any[]; unreadCount: number }>(
+        `/api/notifications${qs}`,
+        { signal }
+      );
+      return { notifs: notifications.map(withDate) as UserNotification[], unreadCount };
+    },
+    ({ notifs, unreadCount }) => onData(notifs, unreadCount),
+    onError
   );
 }
 
-export function listenInstructorNotifications(
-  uid: string,
-  onData: (notifs: UserNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'userNotifications'),
-    where('userId', '==', uid),
-    orderBy('createdAt', 'desc')
-    // Same reasoning as student — filter by userId only, not recipient field
-  );
-  return onSnapshot(
-    q,
-    (snap) => onData(snap.docs.map(parseUserNotif)),
-    (err) => { console.error('Firestore instructor listener error:', err); onError?.(err); }
-  );
-}
-
-export function listenAdminNotifications(
+function listenAdmin(
+  filters: AdminNotificationFilters,
   onData: (notifs: AdminNotification[]) => void,
   onError?: (err: Error) => void
 ) {
-  const q = query(
-    collection(db, 'notifications'),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseAdminNotif)), onError);
+  return poll(async (signal) => fetchAdminList(filters, signal), onData, onError);
 }
 
-export function listenUnreadNotifications(
-  uid: string,
-  onData: (notifs: UserNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'userNotifications'),
-    where('userId', '==', uid),
-    where('isRead', '==', false),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseUserNotif)), onError);
+async function fetchAdminList(filters: AdminNotificationFilters, signal?: AbortSignal) {
+  const qs = new URLSearchParams(
+    Object.entries(filters).filter(([, v]) => !!v) as [string, string][]
+  ).toString();
+  const { notifications } = await api<{ notifications: any[] }>(`/api/notifications/admin${qs ? `?${qs}` : ''}`, { signal });
+  return notifications.map(withDate) as AdminNotification[];
 }
 
-export function listenIndividualNotifications(
-  uid: string,
-  onData: (notifs: UserNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'userNotifications'),
-    where('userId', '==', uid),
-    where('notificationType', '==', 'individual'),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseUserNotif)), onError);
-}
+export const listenUserNotifications = (_uid: string, onData: OnUserData, onError?: (e: Error) => void) =>
+  listenUser(undefined, onData, onError);
 
-export function listenBroadcastNotifications(
-  uid: string,
-  onData: (notifs: UserNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'userNotifications'),
-    where('userId', '==', uid),
-    where('notificationType', '==', 'broadcast'),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseUserNotif)), onError);
-}
+export const listenStudentNotifications = listenUserNotifications;
+export const listenInstructorNotifications = listenUserNotifications;
 
-export function listenAdminNotificationsByRecipient(
+export const listenUnreadNotifications = (_uid: string, onData: OnUserData, onError?: (e: Error) => void) =>
+  listenUser('unread', onData, onError);
+
+export const listenIndividualNotifications = (_uid: string, onData: OnUserData, onError?: (e: Error) => void) =>
+  listenUser('individual', onData, onError);
+
+export const listenBroadcastNotifications = (_uid: string, onData: OnUserData, onError?: (e: Error) => void) =>
+  listenUser('broadcast', onData, onError);
+
+export const listenAdminNotifications = (onData: (n: AdminNotification[]) => void, onError?: (e: Error) => void) =>
+  listenAdmin({}, onData, onError);
+
+export const listenAdminNotificationsByRecipient = (
   recipient: 'students' | 'instructors' | 'all' | 'individual',
-  onData: (notifs: AdminNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'notifications'),
-    where('recipient', '==', recipient),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseAdminNotif)), onError);
-}
+  onData: (n: AdminNotification[]) => void,
+  onError?: (e: Error) => void
+) => listenAdmin({ recipient }, onData, onError);
 
-export function listenAdminNotificationsByPriority(
+export const listenAdminNotificationsByPriority = (
   priority: 'low' | 'normal' | 'high' | 'urgent',
-  onData: (notifs: AdminNotification[]) => void,
-  onError?: (err: Error) => void
-) {
-  const q = query(
-    collection(db, 'notifications'),
-    where('priority', '==', priority),
-    orderBy('createdAt', 'desc')
-  );
-  return onSnapshot(q, (snap) => onData(snap.docs.map(parseAdminNotif)), onError);
-}
+  onData: (n: AdminNotification[]) => void,
+  onError?: (e: Error) => void
+) => listenAdmin({ priority }, onData, onError);
 
 // ─────────────────────────────────────────────
 // Main Hook
@@ -256,40 +206,36 @@ export const useNotifications = (options: UseNotificationsOptions = {}) => {
   const [userCounts, setUserCounts] = useState({ students: 0, instructors: 0 });
   const [courses, setCourses] = useState<any[]>([]);
 
-  // ─── Shared callbacks wired to state ─────────
-  // These are stable because they only reference setState functions
-  // which React guarantees to be stable across renders.
-
-  const onUserData = useCallback((notifs: UserNotification[]) => {
+  // Stable callbacks (only setState refs inside)
+  const onUserData = useCallback((notifs: UserNotification[], unread?: number) => {
     setNotifications(notifs);
-    setUnreadCount(notifs.filter(n => !n.isRead).length);
+    setUnreadCount(unread ?? notifs.filter((n) => !n.isRead).length);
     setIsLoading(false);
-  }, []); // ✅ setState refs are stable — empty deps is correct
+    setError(null);
+  }, []);
 
   const onAdminData = useCallback((notifs: AdminNotification[]) => {
     setAdminNotifications(notifs);
     setIsLoading(false);
-  }, []); // ✅ stable
+    setError(null);
+  }, []);
 
   const onErr = useCallback((err: Error) => {
     setError(err.message);
     setIsLoading(false);
-  }, []); // ✅ stable
+  }, []);
 
-  // ─── Server-action data loader ────────────────
+  // ─── Meta data (logs, user counts, instructor courses) ───
 
   const loadData = useCallback(async () => {
     if (!userId || !userName || !userType) return;
     try {
-      const logsData = await getNotificationLogs(userId, userType);
-      setLogs(logsData ?? []);
-      if (userType === 'admin') {
-        const counts = await getUserCounts();
-        setUserCounts(counts ?? { students: 0, instructors: 0 });
-      } else if (userType === 'instructor') {
-        const coursesData = await getInstructorCourses(userId);
-        setCourses(coursesData ?? []);
-      }
+      const data = await api<{ logs: any[]; userCounts: { students: number; instructors: number }; courses: any[] }>(
+        '/api/notifications/meta'
+      );
+      setLogs((data.logs ?? []).map(withDate));
+      if (userType === 'admin') setUserCounts(data.userCounts ?? { students: 0, instructors: 0 });
+      else if (userType === 'instructor') setCourses(data.courses ?? []);
     } catch (err) {
       console.error('Error loading notification data:', err);
     } finally {
@@ -298,23 +244,16 @@ export const useNotifications = (options: UseNotificationsOptions = {}) => {
   }, [userId, userName, userType]);
 
   useEffect(() => {
-    if (userId && userName && userType) {
-      loadData();
-    } else {
-      setInitialLoading(false);
-    }
-  }, [loadData]);
+    if (userId && userName && userType) loadData();
+    else setInitialLoading(false);
+  }, [loadData, userId, userName, userType]);
 
-  // ─── Fetch functions ──────────────────────────
-  // Each one calls a module-level function (stable, never recreated)
-  // and passes the stable onUserData / onAdminData / onErr callbacks.
-  // Every useCallback here has genuinely empty deps — no hook-level
-  // functions in the dependency chain at all.
+  // ─── Live (polling) fetchers: each returns an unsubscribe function ───
 
   const fetchUserNotifications = useCallback((uid: string) => {
     setIsLoading(true);
     return listenUserNotifications(uid, onUserData, onErr);
-  }, [onUserData, onErr]); // stable — onUserData/onErr have [] deps
+  }, [onUserData, onErr]);
 
   const fetchUnreadNotifications = useCallback((uid: string) => {
     return listenUnreadNotifications(uid, onUserData, onErr);
@@ -357,47 +296,31 @@ export const useNotifications = (options: UseNotificationsOptions = {}) => {
     return listenBroadcastNotifications(uid, onUserData, onErr);
   }, [onUserData, onErr]);
 
-  // FIX: calls module-level listen* functions DIRECTLY
-  // — NOT the hook-level fetch* wrappers above.
-  // This breaks the closure chain entirely.
   const fetchNotificationsByRole = useCallback(
     (uid: string, role: NotificationRole) => {
       setIsLoading(true);
       if (role === 'admin') return listenAdminNotifications(onAdminData, onErr);
-      if (role === 'student') return listenStudentNotifications(uid, onUserData, onErr);
-      if (role === 'instructor') return listenInstructorNotifications(uid, onUserData, onErr);
-      return listenUserNotifications(uid, onUserData, onErr); // fallback
+      return listenUserNotifications(uid, onUserData, onErr); // student, instructor, fallback
     },
-    [onUserData, onAdminData, onErr] // ✅ all three are stable ([] deps)
+    [onUserData, onAdminData, onErr]
   );
 
   // ─── One-time fetchers ────────────────────────
 
-  const getUserNotificationsOnce = useCallback(
-    async (uid: string): Promise<UserNotification[]> => {
-      try {
-        const q = query(
-          collection(db, 'userNotifications'),
-          where('userId', '==', uid),
-          orderBy('createdAt', 'desc')
-        );
-        return (await getDocs(q)).docs.map(parseUserNotif);
-      } catch (err: any) {
-        setError(err.message);
-        return [];
-      }
-    }, []);
+  const getUserNotificationsOnce = useCallback(async (_uid: string): Promise<UserNotification[]> => {
+    try {
+      const { notifications } = await api<{ notifications: any[] }>('/api/notifications');
+      return notifications.map(withDate) as UserNotification[];
+    } catch (err: any) {
+      setError(err.message);
+      return [];
+    }
+  }, []);
 
   const getAdminNotificationsOnce = useCallback(
-    async (filters?: AdminNotificationFilters): Promise<AdminNotification[]> => {
+    async (filters: AdminNotificationFilters = {}): Promise<AdminNotification[]> => {
       try {
-        const constraints: QueryConstraint[] = [orderBy('createdAt', 'desc')];
-        if (filters?.recipient) constraints.unshift(where('recipient', '==', filters.recipient));
-        if (filters?.priority) constraints.unshift(where('priority', '==', filters.priority));
-        if (filters?.notificationType) constraints.unshift(where('notificationType', '==', filters.notificationType));
-        if (filters?.userType) constraints.unshift(where('userType', '==', filters.userType));
-        const q = query(collection(db, 'notifications'), ...constraints);
-        return (await getDocs(q)).docs.map(parseAdminNotif);
+        return await fetchAdminList(filters);
       } catch (err: any) {
         setError(err.message);
         return [];
@@ -405,6 +328,7 @@ export const useNotifications = (options: UseNotificationsOptions = {}) => {
     }, []);
 
   // ─── Actions ─────────────────────────────────
+  // Sender identity comes from the session on the server, not from the client.
 
   const send = useCallback(
     async (data: SendNotificationData): Promise<{ success: boolean; message: string }> => {
@@ -413,61 +337,56 @@ export const useNotifications = (options: UseNotificationsOptions = {}) => {
       }
       setIsSending(true);
       try {
-        const result = await sendNotification({
-          ...data,
-          senderId: userId,
-          senderName: userName,
-          senderRole: userType,
+        const res = await fetch('/api/notifications', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
         });
+        const json = await res.json().catch(() => null);
+        const result = {
+          success: res.ok && json?.success !== false,
+          message: json?.message ?? (res.ok ? 'Notification sent' : 'Failed to send notification'),
+        };
         if (result.success) await loadData();
         return result;
-      } catch (err) {
+      } catch {
         return { success: false, message: 'Failed to send notification' };
       } finally {
         setIsSending(false);
       }
     }, [userId, userName, userType, loadData]);
 
+  // Updates are applied locally right away (onSnapshot used to do this),
+  // and the server returns the authoritative unread count.
+
   const markAsRead = useCallback(async (notificationId: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n)));
     try {
-      await updateDoc(doc(db, 'userNotifications', notificationId), {
-        isRead: true,
-        readAt: Timestamp.now(),
-      });
+      const { unreadCount } = await api<{ unreadCount: number }>(`/api/notifications/${notificationId}`, { method: 'PATCH' });
+      setUnreadCount(unreadCount);
     } catch (err: any) { setError(err.message); }
   }, []);
 
-  const markAllAsRead = useCallback(async (uid: string) => {
+  const markAllAsRead = useCallback(async (_uid?: string) => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
     try {
-      const q = query(
-        collection(db, 'userNotifications'),
-        where('userId', '==', uid),
-        where('isRead', '==', false)
-      );
-      const snapshot = await getDocs(q);
-      const batch = writeBatch(db);
-      snapshot.docs.forEach(d => batch.update(d.ref, { isRead: true, readAt: Timestamp.now() }));
-      await batch.commit();
+      await api('/api/notifications/read-all', { method: 'POST' });
     } catch (err: any) { setError(err.message); }
   }, []);
 
   const deleteUserNotification = useCallback(async (notificationId: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
     try {
-      await deleteDoc(doc(db, 'userNotifications', notificationId));
+      const { unreadCount } = await api<{ unreadCount: number }>(`/api/notifications/${notificationId}`, { method: 'DELETE' });
+      setUnreadCount(unreadCount);
     } catch (err: any) { setError(err.message); }
   }, []);
 
   const deleteAdminNotification = useCallback(async (adminNotifId: string) => {
+    setAdminNotifications((prev) => prev.filter((n) => n.id !== adminNotifId));
     try {
-      await deleteDoc(doc(db, 'notifications', adminNotifId));
-      const q = query(
-        collection(db, 'userNotifications'),
-        where('sourceId', '==', adminNotifId)
-      );
-      const snapshot = await getDocs(q);
-      const batch = writeBatch(db);
-      snapshot.docs.forEach(d => batch.delete(d.ref));
-      await batch.commit();
+      await api(`/api/notifications/admin/${adminNotifId}`, { method: 'DELETE' });
     } catch (err: any) { setError(err.message); }
   }, []);
 

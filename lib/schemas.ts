@@ -12,10 +12,11 @@ export const courseSchema = z.object({
 export type CourseFormData = z.infer<typeof courseSchema>;
 
 // Chapter Schemas
+// Guest Checkout Schema
+// Chapter Schemas
 export const chapterSchema = z.object({
   title: z.string().min(2, "Title must be at least 2 characters"),
-  content: z.string().min(10, "Content must be at least 10 characters"),
-  video: z.union([z.string(), z.instanceof(File)]).optional(),
+  description: z.string().min(10, "Description must be at least 10 characters"),
 });
 
 export type ChapterFormData = z.infer<typeof chapterSchema>;
@@ -28,7 +29,17 @@ export const sectionSchema = z.object({
 
 export type SectionFormData = z.infer<typeof sectionSchema>;
 
-// Guest Checkout Schema
+// Lesson Schemas (a lesson is an ILearningMaterial inside a section)
+export const lessonSchema = z.object({
+  title: z.string().min(2, "Title must be at least 2 characters"),
+  type: z.enum(["video", "document", "quiz", "assignment"]),
+  content: z.string().optional(),
+  video: z.union([z.string(), z.instanceof(File)]).optional(),
+  duration: z.number().min(0).optional(),
+  freePreview: z.boolean().optional(),
+});
+
+export type LessonFormData = z.infer<typeof lessonSchema>;
 export const guestSchema = z.object({
   email: z.string().email("Invalid email address"),
 });

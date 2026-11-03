@@ -3,10 +3,9 @@
 import React, { useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { AtSign, Lock, Mail, User } from 'lucide-react'
-import { signupStudent } from '@/actions/signup'
+import { useAuth } from '@/context/AuthContext'
 import { resetFormFields } from '@/lib/utils'
 import GoogleLogin from '@/components/ui/googleLogin'
-import { IUser } from '@/types/user'
 import {
   AuthField,
   AuthHeading,
@@ -20,6 +19,7 @@ import {
 export default function SignUp() {
   const router = useRouter()
   const params = useSearchParams()
+  const { updateUser } = useAuth()
 
   const isInCheckout = params.get('step') !== null
   const courseId = params.get('id')?.trim() || ''
@@ -43,13 +43,26 @@ export default function SignUp() {
 
     setLoading(true)
     try {
-      const response = await signupStudent({ name, username, email, password } as IUser)
-
-      if (!response.success) {
-        setError(response.message || 'Sign up failed. Try again.')
+      let res: Response
+      try {
+        res = await fetch('/api/auth/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, username, email, password }),
+        })
+      } catch {
+        setError('Network error. Check your connection and try again.')
         return
       }
 
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.user) {
+        setError(data?.message || data?.error || 'Sign up failed. Try again.')
+        return
+      }
+
+      localStorage.setItem('emailForVerification', email)
+      updateUser(data.user) // signed in but unverified, so /emailverify is allowed
       resetFormFields({ setName, setUsername, setEmail, setPassword, setConfirmPassword })
 
       router.push(

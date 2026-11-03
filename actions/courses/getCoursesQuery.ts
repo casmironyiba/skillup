@@ -112,40 +112,40 @@ async function getCourseByIdQuery(courseId: string): Promise<ICourse | null> {
     return null
   }
 }
-async function getUserCoursesByQuery(userId: string): Promise<ICourse[]> {
-  try {
-    const coursesRef = collection(db, "courses");
-    const q = query(coursesRef, where("instructorId", "==", userId));
-    const snapshot = await getDocs(q);
-    const courses: ICourse[] = [];
-
-    snapshot.forEach((doc) => {
-      const data = doc.data();
-
-      // Convert Firebase Timestamps to plain Date objects
-      const courseData: ICourse = {
-        id: doc.id,
-        ...data,
-        // Convert Firebase Timestamps to Date objects to avoid serialization issues
-        createdAt: data.createdAt?.toDate?.() || new Date(),
-        lastUpdatedAt: data.lastUpdatedAt?.toDate?.() || new Date(),
-        // Handle any other timestamp fields you might have
-        // Add default values for required fields if they might be missing
-        instructorId: data.instructorId || userId,
-        title: data.title || '',
-        description: data.description || '',
-        // Add other required fields with defaults as needed based on your ICourse interface
-      } as ICourse;
-
-      courses.push(courseData);
-    });
-
-    return courses;
-  } catch (error) {
-    console.error("Error fetching user courses:", error);
-    throw error;
-  }
-}
+// async function getUserCoursesByQuery(userId: string): Promise<ICourse[]> {
+//   try {
+//     const coursesRef = collection(db, "courses");
+//     const q = query(coursesRef, where("instructorId", "==", userId));
+//     const snapshot = await getDocs(q);
+//     const courses: ICourse[] = [];
+//
+//     snapshot.forEach((doc) => {
+//       const data = doc.data();
+//
+//       // Convert Firebase Timestamps to plain Date objects
+//       const courseData: ICourse = {
+//         id: doc.id,
+//         ...data,
+//         // Convert Firebase Timestamps to Date objects to avoid serialization issues
+//         createdAt: data.createdAt?.toDate?.() || new Date(),
+//         lastUpdatedAt: data.lastUpdatedAt?.toDate?.() || new Date(),
+//         // Handle any other timestamp fields you might have
+//         // Add default values for required fields if they might be missing
+//         instructorId: data.instructorId || userId,
+//         title: data.title || '',
+//         description: data.description || '',
+//         // Add other required fields with defaults as needed based on your ICourse interface
+//       } as ICourse;
+//
+//       courses.push(courseData);
+//     });
+//
+//     return courses;
+//   } catch (error) {
+//     console.error("Error fetching user courses:", error);
+//     throw error;
+//   }
+// }
 
 async function getUserEnrolledCoursesQuery(userId: string) {
   try {

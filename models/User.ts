@@ -4,22 +4,18 @@ export type UserRole = 'student' | 'instructor' | 'admin'
 
 export interface IUser {
   _id: Types.ObjectId
-  uid?: string // external auth id (e.g. Clerk)
-  role: UserRole
+  userType: UserRole
 
   // identity
   name?: string
-  displayName?: string
   email: string
+  password?: string // bcrypt hash; absent for Google-only accounts
   username?: string
   photoURL?: string
+  photoPublicId?: string // Cloudinary id, used to delete the previous photo
   bio?: string
-
-  // contact / location
   phone?: string
-  country?: string
-  cityState?: string
-  postalCode?: string
+  notes?: string
 
   // status
   isActive: boolean
@@ -33,6 +29,7 @@ export interface IUser {
   // hidden by default
   verifyToken?: string
   verifyTokenExpiry?: Date
+  verifyTokenSentAt?: Date
   stripeCustomerId?: string
 
   socialMedia?: Map<string, string>
@@ -72,8 +69,8 @@ export interface IUser {
 
 const UserSchema = new Schema<IUser>(
   {
-    uid: { type: String, unique: true, sparse: true },
-    role: {
+    // uid: { type: String, unique: true, sparse: true },
+    userType: {
       type: String,
       enum: ['student', 'instructor', 'admin'],
       default: 'student',
@@ -82,7 +79,6 @@ const UserSchema = new Schema<IUser>(
     },
 
     name: { type: String, trim: true },
-    displayName: { type: String, trim: true },
     email: {
       type: String,
       required: true,
@@ -91,14 +87,13 @@ const UserSchema = new Schema<IUser>(
       trim: true,
       match: [/^\S+@\S+\.\S+$/, 'Invalid email address'],
     },
+    password: { type: String, select: false },
     username: { type: String, trim: true, unique: true, sparse: true },
     photoURL: String,
-    bio: String,
-
-    phone: String,
-    country: String,
-    cityState: String,
-    postalCode: String,
+    photoPublicId: { type: String, select: false },
+    bio: { type: String, maxlength: 1000 },
+    phone: { type: String, trim: true, maxlength: 30 },
+    notes: { type: String, maxlength: 2000 },
 
     isActive: { type: Boolean, default: true },
     isEmailVerified: { type: Boolean, default: false },
@@ -110,6 +105,7 @@ const UserSchema = new Schema<IUser>(
 
     verifyToken: { type: String, select: false },
     verifyTokenExpiry: { type: Date, select: false },
+    verifyTokenSentAt: { type: Date, select: false },
     stripeCustomerId: { type: String, select: false },
 
     socialMedia: { type: Map, of: String },
@@ -165,14 +161,19 @@ const UserSchema = new Schema<IUser>(
 )
 
 // Only keep the profile that matches the user's role
-UserSchema.pre('validate', function (next) {
-  if (this.role !== 'student') this.studentProfile = undefined
-  if (this.role !== 'instructor') this.instructorProfile = undefined
-  if (this.role !== 'admin') this.adminProfile = undefined
-  next()
+// (no `next` argument: current Mongoose versions don't pass one to synchronous hooks)
+UserSchema.pre('validate', function () {
+  if (this.userType !== 'student') this.studentProfile = undefined
+  if (this.userType !== 'instructor') this.instructorProfile = undefined
+  if (this.userType !== 'admin') this.adminProfile = undefined
 })
+
+if (process.env.NODE_ENV !== 'production' && mongoose.models.User) {
+  mongoose.deleteModel('User')
+}
 
 const User: Model<IUser> =
   mongoose.models.User || mongoose.model<IUser>('User', UserSchema)
 
 export default User
+

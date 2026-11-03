@@ -5,6 +5,7 @@ import { DM_Sans } from "next/font/google";
 import { Suspense } from "react";
 import { Toaster } from "sonner";
 import "./globals.css";
+import QueryProvider from "@/components/QueryProvider";
 
 const dmSans = DM_Sans({
   subsets: ["latin"],
@@ -36,6 +37,7 @@ export default function RootLayout({
       <body
         className={`${dmSans.className} min-h-screen bg-background text-foreground antialiased`}
       >
+      <QueryProvider>
         <AuthProvider>
           <AuthRoleWatcher>
             <Suspense fallback={null}>
@@ -45,6 +47,7 @@ export default function RootLayout({
           {/* Outside the role watcher so toasts still show while it redirects */}
           <Toaster richColors closeButton />
         </AuthProvider>
+        </QueryProvider>
       </body>
     </html>
   );

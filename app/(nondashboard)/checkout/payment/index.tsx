@@ -1,20 +1,16 @@
 "use client";
 
-import { createTransactionMutation } from "@/actions/stripe-actions";
-import enrollStudentInCourse from "@/actions/courses/enrollStudentInCourse";
 import CoursePreview from "@/components/CoursePreview";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import useCurrentCourse from "@/hooks/courses/useCurrentCourse";
-import { useEnrolledCourseStudents } from "@/hooks/courses/useEnrolledCourseStudents";
 import { useCheckoutNavigation } from "@/hooks/useCheckoutNavigation";
-import { auth } from "@/lib/firebase-services/firebaseConfig";
+import { isUserEnrolled } from "@/lib/courseStats";
 import {
   PaymentElement,
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
-import { signOut } from "firebase/auth";
 import { Loader2, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useState } from "react";
@@ -38,9 +34,9 @@ const PaymentPageContent = () => {
   const elements = useElements();
   const router = useRouter();
   const { navigateToStep } = useCheckoutNavigation();
-  const { course, courseId } = useCurrentCourse();
-  const { user, userData: studentData } = useAuth();
-  const { students } = useEnrolledCourseStudents(course?.id);
+  const { course, courseId, isLoading } = useCurrentCourse();
+  // TODO: use whatever your auth context exposes for signing out (logout / signOut)
+  const { user, logout } = useAuth() as any;
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -52,16 +48,13 @@ const PaymentPageContent = () => {
       return;
     }
 
-    if (!courseId) {
+    if (!courseId || !course) {
       toast.error("Course ID is missing");
       return;
     }
 
-    // Prevent duplicate payments
-    const isAlreadyEnrolled = students.some(
-      (student) => student.userId === user?.uid
-    );
-    if (isAlreadyEnrolled) {
+    // Friendly pre-check; the server enforces this too.
+    if (isUserEnrolled(course, user)) {
       toast.error("You’re already enrolled in this course");
       router.push("/student/courses");
       return;
@@ -83,50 +76,33 @@ const PaymentPageContent = () => {
       }
 
       if (result.paymentIntent?.status === "succeeded") {
+        const paymentIntentId = result.paymentIntent.id;
+
         try {
-          if (!user?.uid) throw new Error("User ID is missing");
-          if (!course?.price || course.price <= 0) {
-            throw new Error("Invalid course price");
+          // The server re-checks the payment with Stripe, then enrolls
+          // the signed-in user and records the transaction.
+          const res = await fetch("/api/enrollments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ courseId, paymentIntentId }),
+          });
+
+          if (!res.ok) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error || "enrollment failed");
           }
-          if (!studentData) throw new Error("Student data is missing");
-
-          await enrollStudentInCourse(courseId, {
-            userId: user.uid,
-            courseId: course.id as string,
-            studentEmail:
-              (user.email as string) || (studentData.email as string),
-            studentName:
-              (studentData.displayName as string) ||
-              (studentData.name as string),
-            enrolledAt: new Date().toISOString(),
-            progress: 0,
-            completedLessons: 0,
-            lastAccessedAt: "",
-            status: "active",
-          });
-
-          await createTransactionMutation({
-            transactionId: result.paymentIntent.id,
-            userId: user.uid,
-            courseId,
-            paymentProvider: "stripe",
-            amount: course.price,
-          });
 
           toast.success("Payment successful. You’re now enrolled.");
-          navigateToStep(3);
         } catch (error) {
           console.error("Post-payment processing error:", error);
           const message =
-            error instanceof Error
-              ? error.message
-              : "Post-payment processing failed";
+            error instanceof Error ? error.message : "enrollment failed";
           toast.error(
-            `Payment succeeded but ${message}. Contact support with transaction ID: ${result.paymentIntent.id}`
+            `Payment succeeded but ${message}. Contact support with transaction ID: ${paymentIntentId}`
           );
-          // Payment went through, so never send them back to pay again
-          navigateToStep(3);
         }
+        // Payment went through, so never send them back to pay again
+        navigateToStep(3);
       }
     } catch (error) {
       console.error("Payment error:", error);
@@ -138,13 +114,25 @@ const PaymentPageContent = () => {
 
   const handleSignOutAndNavigate = async () => {
     try {
-      await signOut(auth);
+      await logout?.();
       navigateToStep(1);
     } catch (error) {
       console.error("Sign out error:", error);
       toast.error("Couldn’t sign out. Try again.");
     }
   };
+
+  if (isLoading) {
+    return (
+      <div
+        role="status"
+        className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground"
+      >
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+        Loading checkout
+      </div>
+    );
+  }
 
   if (!course) {
     return (

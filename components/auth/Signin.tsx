@@ -2,11 +2,8 @@
 
 import React, { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { signInWithEmailAndPassword } from 'firebase/auth'
 import { Lock, Mail } from 'lucide-react'
-import { auth } from '@/lib/firebase-services/firebaseConfig'
-import { setSession } from '@/actions/setSession'
-import { getData } from '@/lib/firebase-services/users'
+import { useAuth } from '@/context/AuthContext'
 import { resetFormFields } from '@/lib/utils'
 import { useCheckoutNavigation } from '@/hooks/useCheckoutNavigation'
 import GoogleLogin from '@/components/ui/googleLogin'
@@ -23,38 +20,25 @@ import {
   stagger,
 } from './Fields'
 
-function friendlyError(code?: string) {
-  switch (code) {
-    case 'auth/invalid-credential':
-    case 'auth/wrong-password':
-    case 'auth/user-not-found':
+function friendlyError(status?: number) {
+  switch (status) {
+    case 400:
+      return 'Enter your email and password.'
+    case 401:
       return 'Email or password is incorrect.'
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Wait a few minutes or reset your password.'
-    case 'auth/network-request-failed':
-      return 'Network error. Check your connection and try again.'
-    case 'auth/user-disabled':
+    case 403:
       return 'This account has been disabled.'
+    case 429:
+      return 'Too many attempts. Wait a few minutes or reset your password.'
     default:
       return 'Something went wrong. Try again.'
-  }
-}
-
-// NOTE: this downloads the whole users collection. Replace it with a lookup of
-// the signed-in user's own document (by uid) or a custom claim.
-async function getUserType(email: string) {
-  try {
-    const users = (await getData('users')) as IUser[]
-    return users?.find((u) => u.email === email)?.publicMetadata?.userType
-  } catch (err) {
-    console.error('Failed to load user role:', err)
-    return undefined
   }
 }
 
 export default function SignIn() {
   const router = useRouter()
   const params = useSearchParams()
+  const { updateUser } = useAuth()
   const { navigateToStep } = useCheckoutNavigation()
 
   const isInCheckout = params.get('step') !== null
@@ -78,11 +62,39 @@ export default function SignIn() {
     setLoading(true)
 
     try {
-      const { user: firebaseUser } = await signInWithEmailAndPassword(auth, email, password)
-      await firebaseUser.reload()
+      let res: Response
+      try {
+        res = await fetch('/api/auth/signin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        })
+      } catch {
+        setError('Network error. Check your connection and try again.')
+        return
+      }
 
-      if (!firebaseUser.emailVerified) {
-        await auth.signOut()
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.user) {
+        setError(friendlyError(res.status))
+        return
+      }
+
+      const user = data.user as IUser
+      const userType = user.publicMetadata?.userType
+
+      // Put the user into AuthContext (also sets the cookies your middleware reads)
+      updateUser(user)
+
+      // Admins sign in here too and bypass verification and checkout
+      if (userType === 'admin') {
+        resetFormFields({ setEmail, setPassword })
+        router.push('/admin/dashboard')
+        return
+      }
+
+      // Unverified: keep the session so /emailverify can detect verification, then send them there
+      if (!user.isEmailVerified) {
         localStorage.setItem('emailForVerification', email)
         router.push(
           isInCheckout && courseId
@@ -92,14 +104,6 @@ export default function SignIn() {
         return
       }
 
-      const token = await firebaseUser.getIdToken(true)
-      const res = await setSession(token)
-      if (!res?.success) {
-        setError('Could not start your session. Try again.')
-        return
-      }
-
-      document.cookie = 'emailVerified=true; path=/'
       resetFormFields({ setEmail, setPassword })
 
       if (isInCheckout) {
@@ -108,18 +112,10 @@ export default function SignIn() {
         return
       }
 
-      const userType = await getUserType(email)
-      if (userType === 'admin') {
-        await auth.signOut()
-        router.push('/signin/email')
-      } else if (userType === 'instructor') {
-        router.push('/instructor/dashboard')
-      } else {
-        router.push('/student/dashboard')
-      }
-    } catch (err: any) {
+      router.push(userType === 'instructor' ? '/instructor/dashboard' : '/student/dashboard')
+    } catch (err) {
       console.error('Error signing in:', err)
-      setError(friendlyError(err?.code))
+      setError(friendlyError())
     } finally {
       setLoading(false)
     }

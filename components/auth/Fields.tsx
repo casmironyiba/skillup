@@ -173,3 +173,26 @@ export function BackToSignIn({ index = 0 }: { index?: number }) {
   )
 }
 
+export function SecondaryButton({
+  index = 0,
+  onClick,
+  disabled,
+  children,
+}: {
+  index?: number
+  onClick?: () => void
+  disabled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button" // important: inside a <form>, so it must not submit
+      onClick={onClick}
+      disabled={disabled}
+      style={stagger(index)}
+      className="auth-field w-full rounded-lg border border-[#243056] bg-transparent px-4 py-2.5 text-sm font-medium text-[#C9D1F5] transition-colors hover:bg-[#10172F] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B6DFF]"
+    >
+      {children}
+    </button>
+  )
+}

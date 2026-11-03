@@ -1,163 +1,13 @@
 import { Timestamp, FieldValue } from 'firebase/firestore'
 
-interface ILearningMaterial {
-  id: string;
-  title: string;
-  type: 'video' | 'document' | 'quiz' | 'assignment';
-  url?: string;
-  content?: string;
-  order: number;
-  duration?: number;
-  fileSize?: number;
-  fileName?: string;
-  fileType?: string;
-  storagePath?: string;
-  uploading?: boolean;
-  uploadProgress?: number;
-  uploadStatus?: string;
-  uploadError?: string | null;
-  uploadSpeed?: number;
-  bytesTransferred?: number;
-  totalBytes?: number;
-  uploadedAt?: string;
-  preview?: string; // New field for thumbnails/previews
-}
-
-interface ICourseProgress {
-  userId: string;
-  courseId: string;
-  currentSection: string;
-  completedSections: string[];
-  totalProgress: number;
-  lastWatchedAt: string;
-  currentVideoTime: number;
-  currentVideoUrl: string;
-  sectionProgress: { [sectionId: string]: { completed: boolean; watchTime: number; lastWatched: string } };
-  enrolledAt?: string | Date
-}
 
 
-interface ISection {
-  id: string;
-  title: string;
-  description?: string;
-  learningMaterials: ILearningMaterial[];
-  order: number;
-  isCompleted: boolean
-  duration: number
-
-}
-
-interface IChapter {
-  id: string;
-  title: string;
-  description?: string;
-  sections: ISection[];
-  order: number;
-}
-
-interface IVideoMetadata {
-  id: string;
-  title: string;
-  duration: string;
-  thumbnail: string;
-  description: string;
-}
 
 
-interface ICoursePreview {
-  type: 'video' | 'document';
-  title: string;
-  url: string; // Publicly accessible preview link
-  duration?: number; // in seconds
-}
 
-interface ICourse {
-  id?: string;
-  instructorId?: string;
-  instructorName?: string;
-  instructorAvatar?: string;
-  code?:string;
-  title?: string;
-  description?: string;
-  category?: string;
-  image?: string; // Main cover image
-  thumbnails?: string[]; // Alternative/smaller preview images
-  coursePreview?: ICoursePreview; // Public course preview
-  progress?: any// { courseId };
-  price?: number;
-  level?: 'Beginner' | 'Intermediate' | 'Advanced';
-  status?: 'Draft' | 'Pending' | 'Approved' | 'Rejected' | 'Edited' | 'Published';
-  rejectionReason?: string;
-  lastUpdatedAt?: string;
-  lastUpdatedBy?: 'admin' | 'instructor';
-  chapters?: IChapter[];
-  sections?: ISection[];
-  enrolledStudents?: IEnrollment[];
-  createdAt?: string;
-  videoUrl?: string[]; // Main course videos
-  revenue?: number;
-  rating?: number;
-  views?: number;
-  enrollmentCount?: number;
-  duration?: any
-  timeLeft?: any;
-  completedLessons?: any
-  totalLessons?: any
-  nextLesson?: any
-  lastAccessed?: any
-  isCompleted?: boolean
-  progressData?: ICourseProgress;
-  currentChapter?: IChapter | null;
-  currentSection?: ISection | null;
-  currentVideo?: ILearningMaterial | null;
-  isApproved?:boolean;
-}
-interface IEnrollment {
-  userId: string;
-  courseId: string;
-  studentName: string;
-  studentEmail: string;
-  enrolledAt: string;
-  progress: number;
-  completedLessons: number;
-  lastAccessedAt: string;
-  status: 'active' | 'completed' | 'dropped';
-}
 
-// interface ITransaction {
-//   userId: string
-//   transactionId: string
-//   dateTime: string
-//   courseId: string
-//   paymentProvider: 'stripe'
-//   paymentMethodId?: string
-//   amount: number // Stored in cents
-//   savePaymentMethod?: boolean
-//   status: 'pending' | 'completed' | 'failed'
-// }
 
-interface ITransaction {
-  id?: string;
-  userId?: string;
-  userType?: 'student' | 'instructor' | 'admin';
-  amount?: number;
-  currency?: string;
-  status?: 'pending' | 'success' | 'failed';
-  type?: 'purchase' | 'subscription' | 'payout';
-  courseId?: string;
-  courseName?: string;
-  subscriptionType?: string;
-  instructor?: string;
-  paymentMethod?: string;
-  paymentProvider: 'stripe'
-  gateway?: string;
-  createdAt?: Date;
-  invoiceUrl?: string;
-  paymentIntentId?: string;
-  nextBilling?: Date;
-  description?: string;
-}
+
 interface IUserCourseProgress {
   userId: string
   courseId: string
@@ -175,17 +25,6 @@ interface ISectionProgress {
   timeSpent?: number; // minutes
 }
 
-interface CourseProgress {
-  userId: string;
-  courseId: string;
-  currentSection: string;
-  completedSections: string[];
-  totalProgress: number;
-  lastWatchedAt: string;
-  currentVideoTime: number;
-  currentVideoUrl: string;
-  sectionProgress: { [sectionId: string]: { completed: boolean; watchTime: number; lastWatched: string } };
-}
 
 
 interface IInstructorCourseCardProps {
@@ -260,51 +99,11 @@ interface IPaymentStatus {
 import { Timestamp, FieldValue } from 'firebase/firestore'
 
 // Supporting interfaces first
-interface ISubscription {
-  id: string
-  planId: string
-  status: 'active' | 'cancelled' | 'expired' | 'pending'
-  startDate: string
-  endDate?: string
-  amount?: number
-  currency?: string
-}
 
 import { Timestamp, FieldValue } from 'firebase/firestore'
 
 // Supporting interfaces
-interface IUserSettings {
-  theme?: 'light' | 'dark' | 'system'
-  language?: string
-  notifications?: {
-    email?: boolean
-    push?: boolean
-    sms?: boolean
-    courseUpdates?: boolean
-    promotions?: boolean
-  }
-  privacy?: {
-    profileVisible?: boolean
-    showEmail?: boolean
-    showProgress?: boolean
-  }
-  preferences?: {
-    autoplay?: boolean
-    playbackSpeed?: number
-    subtitles?: boolean
-  }
-}
 
-interface IPaymentMethod {
-  id: string
-  type: 'card' | 'paypal' | 'bank' | 'wallet'
-  last4?: string
-  brand?: string
-  expiryMonth?: number
-  expiryYear?: number
-  isDefault?: boolean
-  isActive?: boolean
-}
 
 interface IChapterProgress {
   chapterId: string

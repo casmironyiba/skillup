@@ -35,7 +35,7 @@ const AppSidebar = () => {
     admin: [
       { icon: User, label: "Dashboard", href: "/admin/dashboard" },
       { icon: BookOpen, label: "Courses", href: "/admin/courses" },
-      { icon: DollarSign, label: "Billing", href: "/admin/billing" },
+      { icon: DollarSign, label: "Payments", href: "/admin/payments" },
       // { icon: User, label: "Profile", href: "/admin/profile" },
       { icon: Settings, label: "Settings", href: "/admin/settings" },
       { icon: User, label: "Users Management", href: "/admin/usermanagements" },
@@ -45,7 +45,7 @@ const AppSidebar = () => {
     instructor: [
       { icon: User, label: "Dashboard", href: "/instructor/dashboard" },
       { icon: BookOpen, label: "Courses", href: "/instructor/courses" },
-      { icon: DollarSign, label: "Billing", href: "/instructor/billing" },
+      { icon: DollarSign, label: "Earnings", href: "/instructor/earnings" },
       // { icon: User, label: "Profile", href: "/instructor/profile" },
       { icon: Settings, label: "Settings", href: "/instructor/settings" },
       { icon: Notifications, label: "Send Notifications", href: "/instructor/send-notifications" },

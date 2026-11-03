@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import Landing from '@/components/Landing'
+import Landing from './(nondashboard)/landing/page'
 import Footer from '@/components/Footer'
 import NonDashboardNavbar from '@/components/navbar/NonDashboardNavbar'
 
