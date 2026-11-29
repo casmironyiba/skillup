@@ -142,16 +142,23 @@ export function PasswordField({ id, label, icon: Icon, index = 0, className = ''
 
 export function SubmitButton({
   loading,
+  disabled = false,
   index = 0,
   children,
 }: {
   loading: boolean
+  disabled?: boolean
   index?: number
   children: React.ReactNode
 }) {
   return (
     <div className="auth-field pt-2" style={stagger(index)}>
-      <button type="submit" disabled={loading} aria-busy={loading} className="auth-btn">
+      <button
+        type="submit"
+        disabled={loading || disabled}
+        aria-busy={loading}
+        className="auth-btn"
+      >
         <span className="auth-btn-shine" aria-hidden />
         {loading && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
         <span>{children}</span>
@@ -159,6 +166,7 @@ export function SubmitButton({
     </div>
   )
 }
+
 export function BackToSignIn({ index = 0 }: { index?: number }) {
   return (
     <div className="auth-field text-center" style={stagger(index)}>

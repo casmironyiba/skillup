@@ -21,6 +21,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { ICourse } from '@/types/user'
+import Image from 'next/image'
 
 // The API adds an enrollment count to each course
 type DashboardCourse = ICourse & { enrollmentCount?: number }
@@ -375,9 +376,9 @@ const InstructorDashboard = () => {
                     {/* Course Image */}
                     <div className="flex-shrink-0">
                       <div className="w-20 h-20 bg-gray-200 rounded-lg overflow-hidden">
-                        {course.thumbnail ? (
-                          <img
-                            src={course.thumbnail}
+                        {course.thumbnails ? (
+                          <Image
+                            src={course?.thumbnails as any}
                             alt={course.title}
                             className="w-full h-full object-cover"
                           />

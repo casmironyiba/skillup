@@ -5,6 +5,7 @@ import { Download, FileText, MessageSquare, TrendingUp, Video, X, Send, Users } 
 import { Quiz } from '@mui/icons-material'
 import { ICourse } from '@/types/user'
 import { useEnrolledCourseStudents } from '@/hooks/courses/useEnrolledCourseStudents'
+import Image from 'next/image'
 
 interface IStudent {
   id?: string
@@ -81,7 +82,7 @@ const CourseModal: FC<CourseModalProps> = ({
                     )}
                     <div className="flex items-center gap-4 mt-2">
                       <span className="text-xs text-gray-500">
-                        Students: {course.enrolledStudents?.length || 0}
+                        Students: {course.enrollmentCount|| 0}
                       </span>
                       <span className="text-xs text-gray-500 capitalize">
                         Status: {course.status || 'Draft'}
@@ -158,9 +159,9 @@ const StudentsModal: FC<{
                 >
                   <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center flex-shrink-0">
                     {student.profileImage ? (
-                      <img
+                      <Image
                         src={student.profileImage}
-                        alt={student.name}
+                        alt={student.name as string}
                         className="w-10 h-10 rounded-full object-cover"
                       />
                     ) : (

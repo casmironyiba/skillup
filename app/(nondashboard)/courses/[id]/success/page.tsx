@@ -1,124 +1,102 @@
-'use client'
-
-import { useEffect, useState } from 'react'
+// app/courses/[id]/page.tsx
+import { cache } from 'react'
+import type { Metadata } from 'next'
+import Image from 'next/image'
 import Link from 'next/link'
-import { useParams, useSearchParams } from 'next/navigation'
-import { Loader2 } from 'lucide-react'
-import { retrieveSession } from '@/actions/stripe-actions'
-import { getCourseById } from '@/lib/firebase-services/courses'
-// import { ICourse } from '@/types/course'
-import StatusCard, { actionPrimary, actionSecondary } from '@/components/checkout/StatusCard'
-import { ICourse } from '@/types/user'
+import { notFound } from 'next/navigation'
+import { ArrowLeft } from 'lucide-react'
+import { CoursePurchase } from '@/components/CoursePurchase'
+import { getCourseById, userHasCourseAccess } from '@/lib/courses'
+import { getSessionUserId } from '@/lib/auth/session'
 
-function formatAmount(amount: unknown, currency: unknown) {
-  if (typeof amount !== 'number') return null
-  try {
-    return new Intl.NumberFormat(undefined, {
-      style: 'currency',
-      currency: String(currency ?? 'usd').toUpperCase(),
-    }).format(amount / 100)
-  } catch {
-    return null
+// One fetch shared by generateMetadata and the page.
+const getCourse = cache(getCourseById)
+
+// In Next 15, params is a Promise.
+type Props = { params: Promise<{ id: string }> }
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params
+  const course = await getCourse(id)
+  if (!course) return { title: 'Course not found | codewithcasmir' }
+  return {
+    title: `${course.title} | codewithcasmir`,
+    description: course.description?.slice(0, 160),
   }
 }
 
-export default function SuccessPage() {
-  const searchParams = useSearchParams()
-  const params = useParams()
-  const sessionId = searchParams.get('session_id')
-  const courseId = params.id as string
+export default async function CoursePage({ params }: Props) {
+  const { id } = await params
+  const course = await getCourse(id)
 
-  const [loading, setLoading] = useState(true)
-  const [session, setSession] = useState<any>(null)
-  const [course, setCourse] = useState<ICourse | null>(null)
-  const [verifyFailed, setVerifyFailed] = useState(false)
+  if (!course) notFound()
 
-  useEffect(() => {
-    let cancelled = false
+  // Decide on the server whether to show "Buy" or "Start learning"
+  const userId = await getSessionUserId().catch(() => null)
+  const owned = userId ? await userHasCourseAccess(String(userId), course) : false
 
-    const load = async () => {
-      const [sessionResult, courseResult] = await Promise.allSettled([
-        sessionId ? retrieveSession(sessionId) : Promise.resolve(null),
-        courseId ? getCourseById(courseId) : Promise.resolve(null),
-      ])
-      if (cancelled) return
-
-      if (sessionResult.status === 'fulfilled') setSession(sessionResult.value)
-      else {
-        console.error('Error retrieving session:', sessionResult.reason)
-        setVerifyFailed(true)
-      }
-      if (courseResult.status === 'fulfilled') setCourse(courseResult.value)
-      else console.error('Error loading course:', courseResult.reason)
-
-      setLoading(false)
-    }
-
-    load()
-    return () => {
-      cancelled = true
-    }
-  }, [sessionId, courseId])
-
-  if (loading) {
-    return (
-      <main className="flex min-h-[calc(100dvh-4rem)] flex-col items-center justify-center gap-3 bg-[#0B1020] text-sm text-[#8D98C4]">
-        <Loader2 aria-hidden className="h-7 w-7 animate-spin text-[#8B6DFF] motion-reduce:animate-none" />
-        Confirming your payment…
-      </main>
-    )
-  }
-
-  const status = session?.paymentStatus ?? session?.payment_status
-  const notPaid = !!status && status !== 'paid'
-  const amount = formatAmount(session?.amountTotal ?? session?.amount_total, session?.currency)
-  const courseName = course?.title
-
-  // Without a session we can't confirm anything, so don't claim success.
-  if (!sessionId || verifyFailed || notPaid) {
-    return (
-      <StatusCard
-        tone="pending"
-        title={!sessionId ? 'Nothing to confirm here' : "We're still confirming your payment"}
-        actions={
-          <>
-            <Link href="/student/courses" className={actionPrimary}>
-              Go to my courses
-            </Link>
-            <Link href="/search" className={actionSecondary}>
-              Browse courses
-            </Link>
-          </>
-        }
-      >
-        {!sessionId
-          ? 'Open this page from the checkout confirmation to see your payment details.'
-          : "This can take a moment. If you were charged, the course will appear in My courses shortly. If it doesn't, contact support with your payment receipt."}
-      </StatusCard>
-    )
-  }
+  const details = [
+    { label: 'Instructor', value: course.instructorName },
+    course.duration && { label: 'Duration', value: course.duration },
+    course.level && { label: 'Level', value: course.level },
+  ].filter(Boolean) as { label: string; value: string }[]
 
   return (
-    <StatusCard
-      tone="success"
-      title="Payment successful"
-      actions={
-        <>
-          <Link href={`/courses/${courseId}/learn`} className={actionPrimary}>
-            Start learning
-          </Link>
-          <Link href="/student/dashboard" className={actionSecondary}>
-            Go to dashboard
-          </Link>
-        </>
-      }
-    >
-      <p>
-        Thank you for enrolling in{' '}
-        {courseName ? <strong className="font-semibold text-[#E8ECFF]">{courseName}</strong> : 'your course'}. It&apos;s
-        ready whenever you are.
-      </p>
-      {amount && <p className="mt-3 text-[13px] text-[#7F8BB8]">Amount paid: {amount}</p>}
-    </StatusCard>
+    <div className="min-h-[calc(100dvh-4rem)] bg-[#0B1020] text-[#E8ECFF]">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+        <Link
+          href="/search"
+          className="inline-flex items-center gap-1.5 rounded text-[13px] text-[#9C86FF] transition-colors hover:text-[#B8A8FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B6DFF]"
+        >
+          <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
+          All courses
+        </Link>
+
+        <div className="mt-6 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0">
+            <h1 className="font-[family-name:var(--font-display)] text-3xl font-semibold leading-tight tracking-tight text-[#F2F4FF] sm:text-4xl">
+              {course.title}
+            </h1>
+
+            {course.image && (
+              <div className="relative mt-6 aspect-video overflow-hidden rounded-2xl border border-[#243056] bg-[#10172F]">
+                {/* Needs res.cloudinary.com in images.remotePatterns in next.config */}
+                <Image src={course.image} alt="" fill priority sizes="(max-width: 1024px) 100vw, 65vw" className="object-cover" />
+              </div>
+            )}
+
+            <section aria-labelledby="about-heading" className="mt-8">
+              <h2 id="about-heading" className="text-xl font-semibold text-[#F2F4FF]">
+                About this course
+              </h2>
+              <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-[#9AA6D6]">{course.description}</p>
+              <Link
+                href={`/coursepreviews/${id}`}
+                className="mt-4 inline-block rounded text-sm font-medium text-[#9C86FF] transition-colors hover:text-[#B8A8FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B6DFF]"
+              >
+                See the full curriculum
+              </Link>
+            </section>
+
+            <dl className="mt-8 grid gap-x-8 gap-y-4 border-t border-[#1C2650] pt-6 sm:grid-cols-3">
+              {details.map(({ label, value }) => (
+                <div key={label}>
+                  <dt className="text-[13px] text-[#8D98C4]">{label}</dt>
+                  <dd className="mt-1 text-sm font-medium text-[#F2F4FF]">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <aside className="lg:sticky lg:top-24">
+            <div className="rounded-2xl border border-[#243056] bg-[#10172F] p-6">
+              <CoursePurchase course={{ id: course.id, title: course.title, price: course.price, currency: course.currency }} owned={owned} />
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
   )
 }
+
+

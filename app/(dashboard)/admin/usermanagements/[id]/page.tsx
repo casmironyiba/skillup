@@ -1,956 +1,614 @@
-'use client';
+'use client'
 
-import React, { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
-import { doc, updateDoc, deleteDoc, Timestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase-services/firebaseConfig';
-import { getUserByUid } from '@/lib/firebase-services/users';
-import Image from 'next/image';
-import Link from 'next/link';
+// app/(dashboard)/admin/usermanagements/[id]/page.tsx
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useParams, useRouter } from 'next/navigation'
 import {
-  ArrowLeft,
-  User,
-  Mail,
-  Calendar,
-  Shield,
-  GraduationCap,
-  CheckCircle2,
-  XCircle,
-  Edit,
-  Trash2,
-  Save,
-  X,
-  Clock,
-  Activity,
-  Settings,
-  Key,
-  Phone,
-  BookOpen,
-  Heart,
-  Cake,
-  FileText,
-  UserCog,
   AlertCircle,
-  Award,
-} from 'lucide-react';
-import { IUser } from '@/types/user';
-import { deleteUser } from '@/actions/user';
+  ArrowLeft,
+  BadgeCheck,
+  BookOpen,
+  Check,
+  Copy,
+  Mail,
+  Pencil,
+  Save,
+  Trash2,
+  UserCheck,
+  UserX,
+  X,
+} from 'lucide-react'
+import {
+  api,
+  Avatar,
+  DangerButton,
+  displayName,
+  fmtDate,
+  inputClass,
+  ModalShell,
+  PrimaryButton,
+  RoleBadge,
+  RolePicker,
+  SecondaryButton,
+  Skeleton,
+  Spinner,
+  StatusPill,
+  timeAgo,
+  ToastStack,
+  useToasts,
+  type AdminUser,
+  type UserType,
+} from '@/components/admin/users/Shared'
 
-export default function UserDetailPage() {
-  const params = useParams();
-  const router = useRouter();
-  const userId = params?.id as string;
+const API = '/api/admin/users'
+const LIST_ROUTE = '/admin/usermanagements'
+const COURSES_ROUTE = '/admin/courses'
 
-  const [user, setUser] = useState<IUser | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editedUser, setEditedUser] = useState<Partial<IUser>>({});
-  const [activeTab, setActiveTab] = useState<'overview' | 'activity' | 'settings'>('overview');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+const EDUCATION = ['High School', 'Associate Degree', "Bachelor's Degree", "Master's Degree", 'Doctorate', 'Professional Degree', 'Other']
 
-  useEffect(() => {
-    async function fetchUser() {
-      try {
-        const userData = await getUserByUid(userId);
-        setUser(userData as IUser);
-        setEditedUser(userData as IUser);
-      } catch (error) {
-        console.error('Error fetching user:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    if (userId) {
-      fetchUser();
-    }
-  }, [userId]);
-
-  const handleSave = async () => {
-    if (!user) return;
-
-    try {
-      const userRef = doc(db, 'users', userId);
-      await updateDoc(userRef, {
-        fullName: editedUser?.name || editedUser?.displayName,
-        username: editedUser.username,
-        email: editedUser.email,
-        phoneNumber: editedUser.phoneNumber,
-        bio: editedUser.bio,
-        interest: editedUser.interest,
-        dateOfBirth: editedUser.dateOfBirth,
-        educationLevel: editedUser.educationLevel,
-        'publicMetadata.userType': editedUser.publicMetadata?.userType,
-      });
-
-      setUser({ ...user, ...editedUser });
-      setIsEditing(false);
-    } catch (error) {
-      console.error('Error updating user:', error);
-      alert('Failed to update user');
-    }
-  };
-
-  const handleToggleStatus = async () => {
-    if (!user) return;
-
-    try {
-      const userRef = doc(db, 'users', userId);
-      await updateDoc(userRef, {
-        isActive: !user.isActive,
-      });
-
-      setUser({ ...user, isActive: !user.isActive });
-    } catch (error) {
-      console.error('Error toggling status:', error);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!user) return;
-
-    try {
-      await deleteUser(userId);
-      router.push('/admin/usermanagements');
-    } catch (error) {
-      console.error('Error deleting user:', error);
-      alert('Failed to delete user');
-    }
-  };
-
-  const getRoleIcon = (role: string) => {
-    switch (role) {
-      case 'admin':
-        return <Shield className="w-5 h-5" />;
-      case 'instructor':
-        return <GraduationCap className="w-5 h-5" />;
-      case 'student':
-        return <User className="w-5 h-5" />;
-      default:
-        return <User className="w-5 h-5" />;
-    }
-  };
-
-  const getRoleBadgeColor = (role: string) => {
-    switch (role) {
-      case 'admin':
-        return 'bg-purple-100 text-purple-800 border-purple-200';
-      case 'instructor':
-        return 'bg-blue-100 text-blue-800 border-blue-200';
-      case 'student':
-        return 'bg-green-100 text-green-800 border-green-200';
-      default:
-        return 'bg-gray-100 text-gray-800 border-gray-200';
-    }
-  };
-
-  const formatDate = (date: any) => {
-    if (!date) return 'Not provided';
-
-    try {
-      if (date instanceof Timestamp) {
-        return date.toDate().toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric'
-        });
-      }
-      if (typeof date === 'string') {
-        return new Date(date).toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric'
-        });
-      }
-      return 'Not provided';
-    } catch (error) {
-      return 'Invalid date';
-    }
-  };
-
-  const calculateAge = (birthDate: any) => {
-    if (!birthDate) return null;
-
-    try {
-      let date: Date;
-      if (birthDate instanceof Timestamp) {
-        date = birthDate.toDate();
-      } else if (typeof birthDate === 'string') {
-        date = new Date(birthDate);
-      } else {
-        return null;
-      }
-
-      const today = new Date();
-      let age = today.getFullYear() - date.getFullYear();
-      const monthDiff = today.getMonth() - date.getMonth();
-
-      if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < date.getDate())) {
-        age--;
-      }
-
-      return age;
-    } catch (error) {
-      return null;
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="w-full min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-blue-600 mx-auto mb-4"></div>
-          <p className="text-gray-600 font-medium">Loading user details...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <div className="w-full min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center">
-        <div className="text-center">
-          <AlertCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">User Not Found</h2>
-          <p className="text-gray-600 mb-6">The user you're looking for doesn't exist.</p>
-          <Link
-            href="/admin/usermanagements"
-            className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-all"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to User Management
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  const age = calculateAge(user.dateOfBirth);
-
-  return (
-    <div className="w-full min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <Link
-              href="/admin/usermanagements"
-              className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors group"
-            >
-              <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-              <span className="font-medium">Back to Users</span>
-            </Link>
-
-            <div className="flex items-center gap-3">
-              {!isEditing ? (
-                <>
-                  <button
-                    onClick={() => setIsEditing(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-blue-100 text-blue-700 hover:bg-blue-200 rounded-lg font-medium transition-all"
-                  >
-                    <Edit className="w-4 h-4" />
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => setShowDeleteConfirm(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-red-100 text-red-700 hover:bg-red-200 rounded-lg font-medium transition-all"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Delete
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={() => {
-                      setIsEditing(false);
-                      setEditedUser(user);
-                    }}
-                    className="flex items-center gap-2 px-4 py-2 bg-gray-100 text-gray-700 hover:bg-gray-200 rounded-lg font-medium transition-all"
-                  >
-                    <X className="w-4 h-4" />
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSave}
-                    className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white hover:bg-green-700 rounded-lg font-medium transition-all shadow-md"
-                  >
-                    <Save className="w-4 h-4" />
-                    Save Changes
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Profile Header */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-6 py-8">
-          <div className="flex flex-col md:flex-row gap-6 items-start md:items-center">
-            {/* Avatar */}
-            <div className="relative">
-              <div className="w-24 h-24 rounded-full overflow-hidden ring-4 ring-white shadow-lg">
-                {user.photoURL ? (
-                  <Image
-                    fill
-                    src={user.photoURL}
-                    className="object-cover"
-                    alt={user.fullName || user.username || 'User'}
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center">
-                    <User className="w-12 h-12 text-white" />
-                  </div>
-                )}
-              </div>
-              <button
-                onClick={handleToggleStatus}
-                className={`absolute -bottom-1 -right-1 w-8 h-8 rounded-full border-4 border-white shadow-lg flex items-center justify-center cursor-pointer transition-all hover:scale-110 ${user.isActive ? 'bg-green-500' : 'bg-gray-400'
-                  }`}
-                title={user.isActive ? 'Click to deactivate' : 'Click to activate'}
-              >
-                {user.isActive ? (
-                  <CheckCircle2 className="w-4 h-4 text-white" />
-                ) : (
-                  <XCircle className="w-4 h-4 text-white" />
-                )}
-              </button>
-            </div>
-
-            {/* User Info */}
-            <div className="flex-1">
-              {isEditing ? (
-                <div className="space-y-3">
-                  <input
-                    type="text"
-                    value={editedUser.fullName || ''}
-                    onChange={(e) =>
-                      setEditedUser({ ...editedUser, fullName: e.target.value })
-                    }
-                    className="text-2xl font-bold text-gray-900 border-b-2 border-blue-500 outline-none bg-transparent w-full max-w-md"
-                    placeholder="Full Name"
-                  />
-                  <input
-                    type="text"
-                    value={editedUser.username || ''}
-                    onChange={(e) =>
-                      setEditedUser({ ...editedUser, username: e.target.value })
-                    }
-                    className="text-lg text-gray-600 border-b border-gray-300 outline-none bg-transparent w-full max-w-md"
-                    placeholder="Username"
-                  />
-                  <input
-                    type="email"
-                    value={editedUser.email || ''}
-                    onChange={(e) =>
-                      setEditedUser({ ...editedUser, email: e.target.value })
-                    }
-                    className="text-gray-600 border-b border-gray-300 outline-none bg-transparent w-full max-w-md"
-                    placeholder="Email"
-                  />
-                </div>
-              ) : (
-                <>
-                  <h1 className="text-3xl font-bold text-gray-900 mb-1">
-                    {user.fullName || user.username || 'Unnamed User'}
-                  </h1>
-                  <p className="text-lg text-gray-600 mb-2">
-                    @{user.username || 'no-username'}
-                  </p>
-                  <p className="text-gray-600 flex items-center gap-2 mb-3">
-                    <Mail className="w-4 h-4" />
-                    {user.email}
-                  </p>
-                </>
-              )}
-
-              <div className="flex flex-wrap items-center gap-3">
-                {/* Role Badge */}
-                {isEditing ? (
-                  <select
-                    value={editedUser.publicMetadata?.userType || 'student'}
-                    onChange={(e) =>
-                      setEditedUser({
-                        ...editedUser,
-                        publicMetadata: {
-                          ...editedUser.publicMetadata,
-                          userType: e.target.value as 'admin' | 'instructor' | 'student',
-                        },
-                      })
-                    }
-                    className="px-3 py-1.5 border-2 border-blue-500 rounded-lg text-sm font-medium outline-none cursor-pointer"
-                  >
-                    <option value="student">Student</option>
-                    <option value="instructor">Instructor</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                ) : (
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border ${getRoleBadgeColor(
-                      user.publicMetadata?.userType
-                    )}`}
-                  >
-                    {getRoleIcon(user.publicMetadata?.userType)}
-                    {user.publicMetadata?.userType}
-                  </span>
-                )}
-
-                {/* Status Badge */}
-                <span
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${user.isActive
-                    ? 'bg-green-100 text-green-800 border border-green-200'
-                    : 'bg-gray-100 text-gray-600 border border-gray-200'
-                    }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${user.isActive ? 'bg-green-500' : 'bg-gray-400'
-                      }`}
-                  ></span>
-                  {user.isActive ? 'Active' : 'Inactive'}
-                </span>
-
-                {/* Education Level Badge */}
-                {user.educationLevel && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-100 text-indigo-800 rounded-full text-sm font-medium border border-indigo-200">
-                    <Award className="w-4 h-4" />
-                    {user.educationLevel}
-                  </span>
-                )}
-
-                {/* Age Badge */}
-                {age && (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-pink-100 text-pink-800 rounded-full text-sm font-medium border border-pink-200">
-                    <Cake className="w-4 h-4" />
-                    {age} years old
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="flex gap-6">
-            <button
-              onClick={() => setActiveTab('overview')}
-              className={`flex items-center gap-2 px-4 py-4 font-medium transition-all border-b-2 ${activeTab === 'overview'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-600 hover:text-gray-900'
-                }`}
-            >
-              <User className="w-4 h-4" />
-              Overview
-            </button>
-            <button
-              onClick={() => setActiveTab('activity')}
-              className={`flex items-center gap-2 px-4 py-4 font-medium transition-all border-b-2 ${activeTab === 'activity'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-600 hover:text-gray-900'
-                }`}
-            >
-              <Activity className="w-4 h-4" />
-              Activity
-            </button>
-            <button
-              onClick={() => setActiveTab('settings')}
-              className={`flex items-center gap-2 px-4 py-4 font-medium transition-all border-b-2 ${activeTab === 'settings'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-600 hover:text-gray-900'
-                }`}
-            >
-              <Settings className="w-4 h-4" />
-              Settings
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Content */}
-      <div className="max-w-7xl mx-auto px-6 py-8">
-        {activeTab === 'overview' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Main Info */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Personal Information */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 border-b border-gray-200">
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <User className="w-5 h-5" />
-                    Personal Information
-                  </h2>
-                </div>
-                <div className="p-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Full Name */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5" />
-                        Full Name
-                      </label>
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editedUser.fullName || ''}
-                          onChange={(e) =>
-                            setEditedUser({ ...editedUser, fullName: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="Enter full name"
-                        />
-                      ) : (
-                        <p className="text-gray-900 font-medium">
-                          {user.fullName || 'Not provided'}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Username */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5" />
-                        Username
-                      </label>
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editedUser.username || ''}
-                          onChange={(e) =>
-                            setEditedUser({ ...editedUser, username: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="Enter username"
-                        />
-                      ) : (
-                        <p className="text-gray-900 font-medium">
-                          {user.username || 'Not provided'}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Email */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5" />
-                        Email Address
-                      </label>
-                      {isEditing ? (
-                        <input
-                          type="email"
-                          value={editedUser.email || ''}
-                          onChange={(e) =>
-                            setEditedUser({ ...editedUser, email: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="Enter email"
-                        />
-                      ) : (
-                        <p className="text-gray-900 font-medium break-all">
-                          {user.email || 'Not provided'}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Phone Number */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <Phone className="w-3.5 h-3.5" />
-                        Phone Number
-                      </label>
-                      {isEditing ? (
-                        <input
-                          type="tel"
-                          value={editedUser.phoneNumber || ''}
-                          onChange={(e) =>
-                            setEditedUser({ ...editedUser, phoneNumber: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                          placeholder="Enter phone number"
-                        />
-                      ) : (
-                        <p className="text-gray-900 font-medium">
-                          {user.phoneNumber || 'Not provided'}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Date of Birth */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <Cake className="w-3.5 h-3.5" />
-                        Date of Birth
-                      </label>
-                      {isEditing ? (
-                        <input
-                          type="date"
-                          value={
-                            editedUser.dateOfBirth instanceof Timestamp
-                              ? editedUser.dateOfBirth.toDate().toISOString().split('T')[0]
-                              : editedUser.dateOfBirth || ''
-                          }
-                          onChange={(e) =>
-                            setEditedUser({ ...editedUser, dateOfBirth: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                        />
-                      ) : (
-                        <p className="text-gray-900 font-medium">
-                          {formatDate(user.dateOfBirth)}
-                          {age && <span className="text-sm text-gray-500 ml-2">({age} years)</span>}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Education Level */}
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <GraduationCap className="w-3.5 h-3.5" />
-                        Education Level
-                      </label>
-                      {isEditing ? (
-                        <select
-                          value={editedUser.educationLevel || ''}
-                          onChange={(e) =>
-                            setEditedUser({ ...editedUser, educationLevel: e.target.value })
-                          }
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-                        >
-                          <option value="">Select education level</option>
-                          <option value="High School">High School</option>
-                          <option value="Associate Degree">Associate Degree</option>
-                          <option value="Bachelor's Degree">Bachelor's Degree</option>
-                          <option value="Master's Degree">Master's Degree</option>
-                          <option value="Doctorate">Doctorate</option>
-                          <option value="Professional Degree">Professional Degree</option>
-                          <option value="Other">Other</option>
-                        </select>
-                      ) : (
-                        <p className="text-gray-900 font-medium">
-                          {user.educationLevel || 'Not provided'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bio & Interests */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="p-6 bg-gradient-to-r from-purple-50 to-pink-50 border-b border-gray-200">
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Heart className="w-5 h-5" />
-                    About & Interests
-                  </h2>
-                </div>
-                <div className="p-6 space-y-6">
-                  {/* Bio */}
-                  <div>
-                    <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5" />
-                      Bio
-                    </label>
-                    {isEditing ? (
-                      <textarea
-                        value={editedUser.bio || ''}
-                        onChange={(e) =>
-                          setEditedUser({ ...editedUser, bio: e.target.value })
-                        }
-                        rows={4}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                        placeholder="Write a short bio..."
-                      />
-                    ) : (
-                      <div className="p-4 bg-gray-50 rounded-lg border-l-4 border-purple-500">
-                        <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">
-                          {user.bio || 'No bio provided'}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Interests */}
-                  <div>
-                    <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                      <Heart className="w-3.5 h-3.5" />
-                      Interests
-                    </label>
-                    {isEditing ? (
-                      <textarea
-                        value={editedUser.interest || ''}
-                        onChange={(e) =>
-                          setEditedUser({ ...editedUser, interest: e.target.value })
-                        }
-                        rows={3}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                        placeholder="List interests (e.g., Reading, Technology, Sports)..."
-                      />
-                    ) : (
-                      <div className="flex flex-wrap gap-2">
-                        {user.interest ? (
-                          user.interest.split(',').map((interest, index) => (
-                            <span
-                              key={index}
-                              className="px-3 py-1.5 bg-blue-100 text-blue-800 rounded-full text-sm font-medium border border-blue-200"
-                            >
-                              {interest.trim()}
-                            </span>
-                          ))
-                        ) : (
-                          <p className="text-gray-500 italic">No interests listed</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Account Information */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="p-6 bg-gradient-to-r from-green-50 to-emerald-50 border-b border-gray-200">
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Shield className="w-5 h-5" />
-                    Account Information
-                  </h2>
-                </div>
-                <div className="p-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <Key className="w-3.5 h-3.5" />
-                        User ID
-                      </label>
-                      <p className="text-gray-900 font-mono text-sm break-all bg-gray-50 p-2 rounded">
-                        {user.uid}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <Key className="w-3.5 h-3.5" />
-                        Document ID
-                      </label>
-                      <p className="text-gray-900 font-mono text-sm break-all bg-gray-50 p-2 rounded">
-                        {user.id}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Account Status
-                      </label>
-                      <p className="text-gray-900 font-medium">
-                        {user.isActive ? (
-                          <span className="inline-flex items-center gap-1.5 text-green-600">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Active
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-gray-600">
-                            <XCircle className="w-4 h-4" />
-                            Inactive
-                          </span>
-                        )}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2 flex items-center gap-1.5">
-                        <Mail className="w-3.5 h-3.5" />
-                        Email Verified
-                      </label>
-                      <p className="text-gray-900 font-medium">
-                        {user.emailVerified ? (
-                          <span className="inline-flex items-center gap-1.5 text-green-600">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Verified
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 text-gray-600">
-                            <XCircle className="w-4 h-4" />
-                            Not Verified
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Sidebar */}
-            <div className="space-y-6">
-              {/* Quick Stats */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="p-6 bg-gradient-to-r from-yellow-50 to-orange-50 border-b border-gray-200">
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Activity className="w-5 h-5" />
-                    Quick Stats
-                  </h2>
-                </div>
-                <div className="p-6 space-y-4">
-                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <span className="text-sm text-gray-600">Reports Filed</span>
-                    <span className="text-lg font-bold text-gray-900">0</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <span className="text-sm text-gray-600">Last Login</span>
-                    <span className="text-sm font-medium text-gray-900">N/A</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                    <span className="text-sm text-gray-600">Member Since</span>
-                    <span className="text-sm font-medium text-gray-900">N/A</span>
-                  </div>
-                  {age && (
-                    <div className="flex items-center justify-between p-3 bg-pink-50 rounded-lg border border-pink-200">
-                      <span className="text-sm text-pink-600 font-medium">Age</span>
-                      <span className="text-lg font-bold text-pink-900">{age} years</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Quick Actions */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div className="p-6 bg-gradient-to-r from-indigo-50 to-purple-50 border-b border-gray-200">
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Settings className="w-5 h-5" />
-                    Quick Actions
-                  </h2>
-                </div>
-                <div className="p-6 space-y-3">
-                  <button
-                    onClick={handleToggleStatus}
-                    className={`w-full flex items-center gap-2 px-4 py-3 rounded-lg font-medium transition-all ${user.isActive
-                      ? 'bg-red-100 text-red-700 hover:bg-red-200'
-                      : 'bg-green-100 text-green-700 hover:bg-green-200'
-                      }`}
-                  >
-                    {user.isActive ? (
-                      <>
-                        <XCircle className="w-4 h-4" />
-                        Deactivate Account
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-4 h-4" />
-                        Activate Account
-                      </>
-                    )}
-                  </button>
-
-                  <button className="w-full flex items-center gap-2 px-4 py-3 bg-blue-100 text-blue-700 hover:bg-blue-200 rounded-lg font-medium transition-all">
-                    <Mail className="w-4 h-4" />
-                    Send Email
-                  </button>
-
-                  <button className="w-full flex items-center gap-2 px-4 py-3 bg-purple-100 text-purple-700 hover:bg-purple-200 rounded-lg font-medium transition-all">
-                    <Key className="w-4 h-4" />
-                    Reset Password
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'activity' && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8 text-center">
-            <Activity className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-gray-900 mb-2">Activity Log</h3>
-            <p className="text-gray-600">User activity tracking coming soon</p>
-          </div>
-        )}
-
-        {activeTab === 'settings' && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8 text-center">
-            <Settings className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-gray-900 mb-2">Advanced Settings</h3>
-            <p className="text-gray-600">Additional user settings coming soon</p>
-          </div>
-        )}
-      </div>
-
-      {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md transform transition-all animate-scaleIn">
-            <div className="p-6 border-b border-gray-200">
-              <div className="flex items-center gap-3 mb-2">
-                <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center">
-                  <AlertCircle className="w-6 h-6 text-red-600" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-bold text-gray-900">Delete User</h2>
-                  <p className="text-sm text-gray-500">This action cannot be undone</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6">
-              <p className="text-gray-700 mb-4">
-                Are you sure you want to delete <strong>{user.fullName || user.username}</strong>? This will
-                permanently remove their account and all associated data.
-              </p>
-              <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-                <p className="text-sm text-red-800 font-medium">
-                  ⚠️ Warning: This action is irreversible
-                </p>
-              </div>
-            </div>
-
-            <div className="p-6 bg-gray-50 rounded-b-2xl flex gap-3">
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-medium transition-all shadow-md hover:shadow-lg"
-              >
-                Delete User
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <style jsx global>{`
-        @keyframes fadeIn {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-
-        @keyframes scaleIn {
-          from {
-            opacity: 0;
-            transform: scale(0.95);
-          }
-          to {
-            opacity: 1;
-            transform: scale(1);
-          }
-        }
-
-        .animate-fadeIn {
-          animation: fadeIn 0.2s ease-out;
-        }
-
-        .animate-scaleIn {
-          animation: scaleIn 0.3s ease-out;
-        }
-      `}</style>
-    </div>
-  );
+interface DetailResponse {
+  user: AdminUser
+  isSelf: boolean
+  courses: { _id: string; title: string; image?: string; status: string; enrolled: number }[]
+  courseStats: { total: number; published: number; awaitingReview: number; enrolled: number } | null
 }
 
+type Draft = { name: string; username: string; phoneNumber: string; dateOfBirth: string; educationLevel: string; bio: string; interest: string }
+const toDraft = (u: AdminUser): Draft => ({
+  name: u.name || '',
+  username: u.username || '',
+  phoneNumber: u.phoneNumber || '',
+  dateOfBirth: u.dateOfBirth || '',
+  educationLevel: u.educationLevel || '',
+  bio: u.bio || '',
+  interest: u.interest || '',
+})
+
+const ageFrom = (dob?: string) => {
+  if (!dob) return null
+  const d = new Date(dob)
+  if (isNaN(d.getTime())) return null
+  const t = new Date()
+  let age = t.getFullYear() - d.getFullYear()
+  if (t.getMonth() < d.getMonth() || (t.getMonth() === d.getMonth() && t.getDate() < d.getDate())) age--
+  return age >= 0 ? age : null
+}
+
+const COURSE_STATUS: Record<string, string> = {
+  Draft: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+  Pending: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300',
+  Edited: 'bg-sky-50 text-sky-800 dark:bg-sky-500/10 dark:text-sky-300',
+  Approved: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300',
+  Published: 'bg-indigo-50 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300',
+  Rejected: 'bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-300',
+}
+
+function Card({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/60">
+      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-700/60">
+        <h2 className="text-base font-semibold">{title}</h2>
+        {action}
+      </div>
+      <div className="p-5">{children}</div>
+    </section>
+  )
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-sm text-slate-500 dark:text-slate-400">{label}</dt>
+      <dd className="mt-1 text-sm font-medium">{children || <span className="font-normal text-slate-400">Not provided</span>}</dd>
+    </div>
+  )
+}
+
+function EditField({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">{label}</span>
+      {children}
+      {hint && <span className="mt-1.5 block text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
+    </label>
+  )
+}
+
+export default function UserDetailPage() {
+  const params = useParams()
+  const router = useRouter()
+  const userId = params?.id as string
+
+  const [detail, setDetail] = useState<DetailResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<{ message: string; status?: number } | null>(null)
+  const [tab, setTab] = useState<'profile' | 'courses' | 'account'>('profile')
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [roleDraft, setRoleDraft] = useState<UserType>('student')
+  const [busy, setBusy] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const { toasts, toast } = useToasts()
+
+  const user = detail?.user ?? null
+  const isSelf = !!detail?.isSelf
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api<DetailResponse>(`${API}/${userId}`)
+      setDetail(res)
+      setRoleDraft(res.user.userType as UserType)
+      setError(null)
+    } catch (e: any) {
+      setError({ message: e?.message || 'Failed to load user', status: e?.status })
+    } finally {
+      setLoading(false)
+    }
+  }, [userId])
+
+  useEffect(() => {
+    if (userId) load()
+  }, [userId, load])
+
+  const changed = useMemo(() => {
+    if (!draft || !user) return {} as Partial<Draft>
+    const base = toDraft(user)
+    return Object.fromEntries((Object.keys(draft) as (keyof Draft)[]).filter((k) => draft[k] !== base[k]).map((k) => [k, draft[k]])) as Partial<Draft>
+  }, [draft, user])
+  const dirty = editing && Object.keys(changed).length > 0
+
+  // warn before closing the tab with unsaved edits
+  useEffect(() => {
+    if (!dirty) return
+    const h = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [dirty])
+
+  const patch = async (body: Record<string, unknown>, success: string) => {
+    const res = await api<{ user: AdminUser }>(`${API}/${userId}`, { method: 'PATCH', body: JSON.stringify(body) })
+    setDetail((d) => (d ? { ...d, user: res.user } : d))
+    setRoleDraft(res.user.userType as UserType)
+    toast('success', success)
+    return res.user
+  }
+
+  const saveProfile = async () => {
+    if (!dirty) return setEditing(false)
+    setSaving(true)
+    try {
+      await patch(changed, 'Profile saved')
+      setEditing(false)
+    } catch (e: any) {
+      toast('error', e?.message || 'Could not save')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const setActive = async (isActive: boolean) => {
+    setBusy(true)
+    try {
+      await patch({ isActive }, isActive ? 'Account activated' : 'Account deactivated')
+    } catch (e: any) {
+      toast('error', e?.message || 'Update failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveRole = async () => {
+    setBusy(true)
+    try {
+      await patch({ userType: roleDraft }, `Role changed to ${roleDraft}`)
+      load() // instructor courses tab may appear or disappear
+    } catch (e: any) {
+      toast('error', e?.message || 'Update failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const confirmDelete = async () => {
+    setBusy(true)
+    setDeleteError('')
+    try {
+      await api(API, { method: 'DELETE', body: JSON.stringify({ ids: [userId] }) })
+      router.push(LIST_ROUTE)
+    } catch (e: any) {
+      setDeleteError(e?.message || 'Could not delete')
+      setBusy(false)
+    }
+  }
+
+  const startEdit = () => {
+    if (!user) return
+    setDraft(toDraft(user))
+    setEditing(true)
+    setTab('profile')
+  }
+  const cancelEdit = () => {
+    setEditing(false)
+    setDraft(null)
+  }
+  const set = (k: keyof Draft, v: string) => setDraft((d) => (d ? { ...d, [k]: v } : d))
+
+  /* ------------------------------- states -------------------------------- */
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 p-4 dark:bg-slate-950 lg:p-8">
+        <div className="mx-auto max-w-[1200px] space-y-6">
+          <Skeleton className="h-5 w-32" />
+          <Skeleton className="h-36 rounded-xl" />
+          <div className="grid gap-6 lg:grid-cols-3">
+            <Skeleton className="h-96 rounded-xl lg:col-span-2" />
+            <Skeleton className="h-96 rounded-xl" />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  if (error || !user || !detail) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
+        <div className="max-w-sm text-center">
+          <AlertCircle className="mx-auto mb-4 h-12 w-12 text-rose-500" />
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-white">{error?.status === 404 ? 'User not found' : 'Couldn’t load this user'}</h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{error?.status === 404 ? 'This account doesn’t exist or was deleted.' : error?.message}</p>
+          <div className="mt-6 flex justify-center gap-2">
+            <Link href={LIST_ROUTE} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
+              <ArrowLeft className="h-4 w-4" /> Back to users
+            </Link>
+            {error?.status !== 404 && <PrimaryButton onClick={() => { setLoading(true); load() }}>Try again</PrimaryButton>}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const age = ageFrom(user.dateOfBirth)
+  const isInstructor = user.userType === 'instructor'
+  const tabs = [
+    { key: 'profile' as const, label: 'Profile' },
+    ...(isInstructor ? [{ key: 'courses' as const, label: `Courses${detail.courseStats ? ` (${detail.courseStats.total})` : ''}` }] : []),
+    { key: 'account' as const, label: 'Account' },
+  ]
+  const activeTab = tabs.some((t) => t.key === tab) ? tab : 'profile'
+
+  return (
+    <div className="min-h-screen w-full bg-slate-50 p-4 text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:p-8">
+      <ToastStack toasts={toasts} />
+
+      <div className="mx-auto max-w-[1200px] space-y-6">
+        <Link href={LIST_ROUTE} className="group inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+          <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" /> Back to users
+        </Link>
+
+        {/* Header */}
+        <header className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800/60 sm:p-6">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+            <Avatar user={user} size={88} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h1 className="truncate text-2xl font-semibold tracking-tight">{displayName(user)}</h1>
+                {isSelf && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">You</span>}
+              </div>
+              {user.username && <p className="text-sm text-slate-500 dark:text-slate-400">@{user.username}</p>}
+              <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300">
+                <Mail className="h-4 w-4 text-slate-400" /> {user.email}
+                {user.emailVerified && <BadgeCheck className="h-4 w-4 text-emerald-500" aria-label="Email verified" />}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <RoleBadge role={user.userType} />
+                <StatusPill active={user.isActive} />
+                {user.educationLevel && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">{user.educationLevel}</span>}
+                {age !== null && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">{age} years old</span>}
+              </div>
+            </div>
+            <div className="flex shrink-0 gap-2">
+              {editing ? (
+                <>
+                  <SecondaryButton onClick={cancelEdit} disabled={saving}>
+                    <X className="h-4 w-4" /> Cancel
+                  </SecondaryButton>
+                  <PrimaryButton onClick={saveProfile} disabled={saving || !dirty}>
+                    {saving ? <Spinner /> : <Save className="h-4 w-4" />} Save changes
+                  </PrimaryButton>
+                </>
+              ) : (
+                <SecondaryButton onClick={startEdit}>
+                  <Pencil className="h-4 w-4" /> Edit profile
+                </SecondaryButton>
+              )}
+            </div>
+          </div>
+
+          {/* Tabs */}
+          <nav className="-mb-5 mt-6 flex gap-1 border-t border-slate-100 pt-1 dark:border-slate-700/60 sm:-mb-6" aria-label="Sections">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                aria-current={activeTab === t.key ? 'page' : undefined}
+                className={`border-b-2 px-4 py-3 text-sm font-medium transition ${activeTab === t.key ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400' : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'}`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        </header>
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <div className="space-y-6 lg:col-span-2">
+            {/* ------------------------------ Profile ------------------------------ */}
+            {activeTab === 'profile' && (
+              <>
+                <Card title="Personal information">
+                  {editing && draft ? (
+                    <div className="grid gap-5 sm:grid-cols-2">
+                      <EditField label="Full name">
+                        <input className={inputClass} value={draft.name} onChange={(e) => set('name', e.target.value)} placeholder="Full name" />
+                      </EditField>
+                      <EditField label="Username">
+                        <input className={inputClass} value={draft.username} onChange={(e) => set('username', e.target.value)} placeholder="username" />
+                      </EditField>
+                      <EditField label="Email address" hint="Email is the sign-in identity, so it can’t be changed here.">
+                        <input className={inputClass} value={user.email} disabled />
+                      </EditField>
+                      <EditField label="Phone number">
+                        <input className={inputClass} type="tel" value={draft.phoneNumber} onChange={(e) => set('phoneNumber', e.target.value)} placeholder="+234…" />
+                      </EditField>
+                      <EditField label="Date of birth">
+                        <input className={inputClass} type="date" max={new Date().toISOString().slice(0, 10)} value={draft.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} />
+                      </EditField>
+                      <EditField label="Education level">
+                        <select className={inputClass} value={draft.educationLevel} onChange={(e) => set('educationLevel', e.target.value)}>
+                          <option value="">Not specified</option>
+                          {EDUCATION.map((o) => (
+                            <option key={o} value={o}>
+                              {o}
+                            </option>
+                          ))}
+                        </select>
+                      </EditField>
+                    </div>
+                  ) : (
+                    <dl className="grid gap-5 sm:grid-cols-2">
+                      <Row label="Full name">{user.name}</Row>
+                      <Row label="Username">{user.username && `@${user.username}`}</Row>
+                      <Row label="Email">
+                        <span className="break-all">{user.email}</span>
+                      </Row>
+                      <Row label="Phone number">{user.phoneNumber}</Row>
+                      <Row label="Date of birth">
+                        {user.dateOfBirth && (
+                          <>
+                            {fmtDate(user.dateOfBirth)}
+                            {age !== null && <span className="ml-2 font-normal text-slate-500">({age} years)</span>}
+                          </>
+                        )}
+                      </Row>
+                      <Row label="Education level">{user.educationLevel}</Row>
+                    </dl>
+                  )}
+                </Card>
+
+                <Card title="About and interests">
+                  {editing && draft ? (
+                    <div className="space-y-5">
+                      <EditField label="Bio" hint={`${draft.bio.length}/1000`}>
+                        <textarea className={`${inputClass} h-28 resize-none py-2.5`} maxLength={1000} value={draft.bio} onChange={(e) => set('bio', e.target.value)} placeholder="A short bio" />
+                      </EditField>
+                      <EditField label="Interests" hint="Separate with commas, for example: Design, Python, Football">
+                        <input className={inputClass} maxLength={300} value={draft.interest} onChange={(e) => set('interest', e.target.value)} />
+                      </EditField>
+                    </div>
+                  ) : (
+                    <div className="space-y-5">
+                      <div>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">Bio</p>
+                        <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{user.bio || <span className="text-slate-400">No bio yet</span>}</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-slate-500 dark:text-slate-400">Interests</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {user.interest ? (
+                            user.interest
+                              .split(',')
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                              .map((s) => (
+                                <span key={s} className="rounded-full bg-indigo-50 px-3 py-1 text-sm font-medium text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300">
+                                  {s}
+                                </span>
+                              ))
+                          ) : (
+                            <span className="text-sm text-slate-400">None listed</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </Card>
+              </>
+            )}
+
+            {/* ------------------------------ Courses ------------------------------ */}
+            {activeTab === 'courses' && (
+              <Card
+                title="Courses by this instructor"
+                action={
+                  <Link href={COURSES_ROUTE} className="text-sm font-medium text-indigo-600 hover:text-indigo-700 dark:text-indigo-400">
+                    Open course review
+                  </Link>
+                }
+              >
+                {detail.courses.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">No courses yet.</p>
+                ) : (
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                    {detail.courses.map((c) => (
+                      <li key={c._id} className="flex items-center gap-4 py-3">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={c.image || '/placeholder-course.jpg'} alt="" className="h-12 w-12 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-700" loading="lazy" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{c.title}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">{c.enrolled} enrolled</p>
+                        </div>
+                        <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${COURSE_STATUS[c.status] || COURSE_STATUS.Draft}`}>{c.status}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {detail.courseStats && detail.courseStats.total > detail.courses.length && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Showing the {detail.courses.length} most recent of {detail.courseStats.total}.</p>}
+              </Card>
+            )}
+
+            {/* ------------------------------ Account ------------------------------ */}
+            {activeTab === 'account' && (
+              <>
+                <Card title="Role and access">
+                  <div className="space-y-4">
+                    <RolePicker value={roleDraft} onChange={setRoleDraft} />
+                    {isSelf && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">You can’t change your own role.</p>}
+                    <div className="flex justify-end">
+                      <PrimaryButton onClick={saveRole} disabled={busy || isSelf || roleDraft === user.userType}>
+                        {busy && <Spinner />} Save role
+                      </PrimaryButton>
+                    </div>
+                  </div>
+                </Card>
+
+                <Card title="Account details">
+                  <dl className="grid gap-5 sm:grid-cols-2">
+                    <Row label="User ID">
+                      <span className="break-all font-mono text-xs">{user._id}</span>
+                    </Row>
+                    <Row label="Email verified">{user.emailVerified ? 'Yes' : 'Not yet'}</Row>
+                    <Row label="Created">{fmtDate(user.createdAt, true)}</Row>
+                    <Row label="Last updated">{fmtDate(user.updatedAt, true)}</Row>
+                  </dl>
+                </Card>
+
+                <section className="rounded-xl border border-rose-200 bg-white p-5 dark:border-rose-500/30 dark:bg-slate-800/60">
+                  <h2 className="text-base font-semibold text-rose-700 dark:text-rose-300">Danger zone</h2>
+                  <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="text-sm font-medium">Delete this account</p>
+                      <p className="text-sm text-slate-500 dark:text-slate-400">Permanently removes the user. To block access but keep the data, deactivate instead.</p>
+                    </div>
+                    <DangerButton disabled={isSelf} onClick={() => { setDeleteError(''); setDeleteOpen(true) }}>
+                      <Trash2 className="h-4 w-4" /> Delete user
+                    </DangerButton>
+                  </div>
+                  {isSelf && <p className="mt-3 text-xs text-slate-500">You can’t delete your own account.</p>}
+                </section>
+              </>
+            )}
+          </div>
+
+          {/* ------------------------------- Sidebar ------------------------------ */}
+          <aside className="space-y-6">
+            <Card title="At a glance">
+              <dl className="space-y-4 text-sm">
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Member since</dt>
+                  <dd className="font-medium">{fmtDate(user.createdAt)}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Last updated</dt>
+                  <dd className="font-medium">{timeAgo(user.updatedAt)}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Email</dt>
+                  <dd className={`font-medium ${user.emailVerified ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>{user.emailVerified ? 'Verified' : 'Not verified'}</dd>
+                </div>
+                {detail.courseStats && (
+                  <>
+                    <div className="border-t border-slate-100 pt-4 dark:border-slate-700/60" />
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-slate-400">Courses</dt>
+                      <dd className="font-medium tabular-nums">{detail.courseStats.total}</dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-slate-400">Published</dt>
+                      <dd className="font-medium tabular-nums">{detail.courseStats.published}</dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-slate-400">Awaiting review</dt>
+                      <dd className="font-medium tabular-nums">{detail.courseStats.awaitingReview}</dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-slate-500 dark:text-slate-400">Total enrolled</dt>
+                      <dd className="font-medium tabular-nums">{detail.courseStats.enrolled}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
+            </Card>
+
+            <Card title="Quick actions">
+              <div className="space-y-2.5">
+                <SecondaryButton className="w-full justify-start" disabled={busy || isSelf} onClick={() => setActive(!user.isActive)}>
+                  {user.isActive ? <UserX className="h-4 w-4" /> : <UserCheck className="h-4 w-4" />}
+                  {user.isActive ? 'Deactivate account' : 'Activate account'}
+                </SecondaryButton>
+                <a href={`mailto:${user.email}`} className="inline-flex w-full items-center justify-start gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                  <Mail className="h-4 w-4" /> Send email
+                </a>
+                <SecondaryButton
+                  className="w-full justify-start"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(user._id)
+                      setCopied(true)
+                      setTimeout(() => setCopied(false), 1800)
+                    } catch {}
+                  }}
+                >
+                  {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  {copied ? 'Copied' : 'Copy user ID'}
+                </SecondaryButton>
+                {isInstructor && (
+                  <Link href={COURSES_ROUTE} className="inline-flex w-full items-center justify-start gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                    <BookOpen className="h-4 w-4" /> Review their courses
+                  </Link>
+                )}
+              </div>
+              {isSelf && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Status changes are disabled on your own account.</p>}
+            </Card>
+          </aside>
+        </div>
+      </div>
+
+      {/* Delete confirmation */}
+      {deleteOpen && (
+        <ModalShell title="Delete user" onClose={() => !busy && setDeleteOpen(false)}>
+          <div className="space-y-3 px-6 py-5 text-sm text-slate-600 dark:text-slate-400">
+            <p>
+              <b className="text-slate-900 dark:text-slate-100">{displayName(user)}</b> ({user.email}) will be permanently removed. This can’t be undone.
+            </p>
+            {deleteError && (
+              <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200">
+                {deleteError}
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
+            <SecondaryButton onClick={() => setDeleteOpen(false)} disabled={busy}>
+              Cancel
+            </SecondaryButton>
+            <DangerButton onClick={confirmDelete} disabled={busy}>
+              {busy && <Spinner />} Delete user
+            </DangerButton>
+          </div>
+        </ModalShell>
+      )}
+    </div>
+  )
+}

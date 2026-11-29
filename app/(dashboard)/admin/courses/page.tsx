@@ -26,6 +26,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import Image from 'next/image'
 
 /* -------------------------------------------------------------------------- */
 /*  Types                                                                     */
@@ -182,7 +183,7 @@ const InstructorChip = ({ instructor }: { instructor?: Instructor | null }) => (
   <div className="flex items-center gap-2.5">
     {instructor?.avatar ? (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={cld(instructor.avatar, 64, 64)} alt="" className="h-7 w-7 rounded-full object-cover" />
+      <Image src={cld(instructor.avatar, 64, 64)} alt="" className="h-7 w-7 rounded-full object-cover" />
     ) : (
       <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 text-[11px] font-semibold text-slate-600 dark:bg-slate-700 dark:text-slate-200">
         {initials(instructor?.name)}
@@ -950,8 +951,8 @@ export default function AdminCourses() {
                   className="h-full w-full bg-black"
                 />
               ) : (
-                <img
-                  src={cld(detail.thumbnail, 960, 540)}
+                <Image
+                src={cld(detail.thumbnail, 960, 540)}
                   alt=""
                   onClick={() => detail.thumbnail && setLightbox(cldAuto(detail.thumbnail))}
                   className="h-full w-full cursor-zoom-in object-cover"
@@ -1302,7 +1303,7 @@ const TEXT_KEYS = ['description', 'summary', 'content', 'text', 'notes']
 const firstString = (o: any, keys: string[]) => {
   for (const k of keys) {
     const v = o?.[k]
-    if (typeof v === 'string' && v.trim() && !isUrl(v)) return v.trim()
+    if (typeof v === 'string' && v.trim() && !isUrl(v)) return v
   }
   return ''
 }

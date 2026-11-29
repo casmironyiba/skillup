@@ -7,9 +7,9 @@ import {
   ChevronDown,
   ChevronUp,
   Upload,
-  File,
+  File as FileIcon, // not "File": that would hide the browser's File type in this module
   Video,
-  Link,
+  Link as LinkIcon,
   Edit3,
   FileText,
   ClipboardList,
@@ -17,10 +17,11 @@ import {
   Play,
   CheckCircle,
   AlertCircle,
-  Image,
+  Image as Imagery,
 } from 'lucide-react';
 import { uploadToCloudinary } from '@/lib/uploadToCloudinary';
-import { IChapter, ISection, ILearningMaterial } from '@/types/user';
+import type { IChapter, ISection, ILearningMaterial, UploadStatus } from '@/types/user';
+import Image, { type ImageLoaderProps } from 'next/image';
 
 interface CourseSectionsProps {
   chapters: IChapter[];
@@ -28,6 +29,33 @@ interface CourseSectionsProps {
   setChapters: React.Dispatch<React.SetStateAction<IChapter[]>>;
   isEditMode?: boolean;
   courseData?: any;
+}
+
+// Cloudinary resizes and optimises the image itself, so Next doesn't need the host in next.config
+const cloudinaryLoader = ({ src, width }: ImageLoaderProps) =>
+  src.replace('/upload/', `/upload/c_limit,w_${width},q_auto,f_auto/`);
+
+const isCloudinary = (url: string) => url.includes('res.cloudinary.com') && url.includes('/upload/');
+
+/**
+ * next/image needs a size and a loader. Thumbnails here are either data: URLs (made in the browser)
+ * or Cloudinary URLs, so neither needs next.config remotePatterns.
+ */
+function Thumb({ src, alt }: { src: string; alt: string }) {
+  const props = {
+    alt,
+    width: 128,
+    height: 96,
+    className: 'w-32 h-24 object-cover rounded-lg border border-slate-600/50 shadow-sm',
+    onError: (e: React.SyntheticEvent<HTMLImageElement>) => {
+      e.currentTarget.style.display = 'none';
+    },
+  };
+  return isCloudinary(src) ? (
+    <Image {...props} src={src} loader={cloudinaryLoader} alt='image' />
+  ) : (
+    <Image {...props} src={src} unoptimized alt='image' />
+  );
 }
 
 const CourseSections: React.FC<CourseSectionsProps> = ({
@@ -55,9 +83,9 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
   // Initialize component with existing data in edit mode
   useEffect(() => {
     if (isEditMode && courseData && !initialized) {
-      setExpandedChapters(new Set(chapters.map((chapter) => chapter.id)));
+      setExpandedChapters(new Set(chapters.map((chapter: IChapter) => chapter.id)));
       setExpandedSections(
-        new Set(chapters.flatMap((chapter) => chapter.sections.map((section) => section.id)))
+        new Set(chapters.flatMap((chapter) => chapter.sections.map((section: ISection) => section.id)))
       );
       setInitialized(true);
     }
@@ -109,18 +137,18 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
           chapter.id !== chapterId
             ? chapter
             : {
-                ...chapter,
-                sections: chapter.sections.map((section) =>
-                  section.id !== sectionId
-                    ? section
-                    : {
-                        ...section,
-                        learningMaterials: section.learningMaterials.map((material) =>
-                          material.id === materialId ? { ...material, ...updates } : material
-                        ),
-                      }
-                ),
-              }
+              ...chapter,
+              sections: chapter.sections.map((section: ISection) =>
+                section.id !== sectionId
+                  ? section
+                  : {
+                    ...section,
+                    learningMaterials: section.learningMaterials.map((material: ILearningMaterial) =>
+                      material.id === materialId ? { ...material, ...updates } : material
+                    ),
+                  }
+              ),
+            }
         )
       );
     },
@@ -142,17 +170,23 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
           const canvas = document.createElement('canvas');
           const ctx = canvas.getContext('2d');
           let finished = false;
+          let timer: number | undefined = 0;
           const finish = (result: string | null) => {
             if (finished) return;
             finished = true;
+            window.clearTimeout(timer);
             URL.revokeObjectURL(objectUrl);
             resolve(result);
           };
 
+          video.muted = true;
+          video.playsInline = true;
+          video.preload = 'metadata';
           video.addEventListener('loadedmetadata', () => {
             canvas.width = 320;
             canvas.height = Math.round((320 * video.videoHeight) / video.videoWidth) || 180;
-            video.currentTime = Math.min(video.duration * 0.1, 5); // 10% into the video, or 5 seconds
+            // 10% into the video, or 5 seconds. Setting currentTime to NaN throws, so guard the duration.
+            video.currentTime = Number.isFinite(video.duration) ? Math.min(video.duration * 0.1, 5) : 0;
           });
           video.addEventListener('seeked', () => {
             try {
@@ -164,7 +198,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
             }
           });
           video.addEventListener('error', () => finish(null));
-          setTimeout(() => finish(null), 10000); // never hang on a bad thumbnail
+          timer = window.setTimeout(() => finish(null), 10000); // never hang on a bad thumbnail
 
           video.src = objectUrl;
           video.load();
@@ -178,7 +212,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
     });
   }, []);
 
-  const renderFilePreview = useCallback((material: any) => {
+  const renderFilePreview = useCallback((material: ILearningMaterial) => {
     if (!material.url && !material.preview) return null;
 
     const fileType: string = material.fileType || '';
@@ -187,16 +221,9 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
     if (fileType.startsWith('video/') || material.type === 'video') {
       return (
         <div className="relative group">
-          {material.preview ? (
+          {material.previewUrl ? (
             <div className="relative">
-              <img
-                src={material.preview}
-                alt={material.fileName || 'Video thumbnail'}
-                className="w-32 h-24 object-cover rounded-lg border border-slate-600/50 shadow-sm"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).style.display = 'none';
-                }}
-              />
+              <Thumb src={material.previewUrl} alt={material.fileName || 'Video thumbnail'} />
               <div className="absolute inset-0 bg-black/30 rounded-lg flex items-center justify-center">
                 <div className="bg-white/20 backdrop-blur-sm rounded-full p-2">
                   <Play className="w-6 h-6 text-white" />
@@ -236,17 +263,11 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
     }
 
     if (fileType.startsWith('image/')) {
-      const imageUrl = material.preview || material.url;
+      const imageUrl = material.previewUrl || material.url;
+      if (!imageUrl) return null;
       return (
         <div className="relative group">
-          <img
-            src={imageUrl}
-            alt={material.fileName || 'Image preview'}
-            className="w-32 h-24 object-cover rounded-lg border border-slate-600/50 shadow-sm"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = 'none';
-            }}
-          />
+          <Thumb src={imageUrl} alt={material.fileName || 'Image preview'} />
           <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 rounded-lg flex items-center justify-center">
             {material.url && (
               <a
@@ -256,7 +277,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
                 className="text-white hover:text-blue-300 transition-colors"
                 title="View full image"
               >
-                <Image className="w-6 h-6" />
+                <Imagery className="w-6 h-6" />
               </a>
             )}
           </div>
@@ -268,7 +289,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
     // documents, because their MIME type also contains "document".
     let kind = {
       label: 'FILE',
-      Icon: File,
+      Icon: FileIcon,
       box: 'bg-slate-700/50 border-slate-600/50 hover:bg-slate-600/50',
       icon: 'text-slate-400',
     };
@@ -304,12 +325,12 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
     const id = generateId();
     setChapters((prev) => [
       ...prev,
-      { id, title: '', description: '', sections: [], order: prev.length + 1 } as IChapter,
+      { id, title: '', description: '', isPublished: false, sections: [], order: prev.length + 1 },
     ]);
     setExpandedChapters((prev) => new Set(prev).add(id));
   };
 
-  const updateChapter = (chapterId: string, field: keyof IChapter, value: any) => {
+  const updateChapter = <K extends keyof IChapter>(chapterId: string, field: K, value: IChapter[K]) => {
     setChapters((prev) =>
       prev.map((chapter) => (chapter.id === chapterId ? { ...chapter, [field]: value } : chapter))
     );
@@ -347,34 +368,41 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
         chapter.id !== chapterId
           ? chapter
           : {
-              ...chapter,
-              sections: [
-                ...chapter.sections,
-                {
-                  id,
-                  title: '',
-                  description: '',
-                  learningMaterials: [],
-                  order: chapter.sections.length + 1,
-                } as ISection,
-              ],
-            }
+            ...chapter,
+            sections: [
+              ...chapter.sections,
+              {
+                id,
+                title: '',
+                description: '',
+                isPublished: false,
+                preview: false,
+                learningMaterials: [],
+                order: chapter.sections.length + 1,
+              },
+            ],
+          }
       )
     );
     setExpandedSections((prev) => new Set(prev).add(id));
   };
 
-  const updateSection = (chapterId: string, sectionId: string, field: keyof ISection, value: any) => {
+  const updateSection = <K extends keyof ISection>(
+    chapterId: string,
+    sectionId: string,
+    field: K,
+    value: ISection[K]
+  ) => {
     setChapters((prev) =>
       prev.map((chapter) =>
         chapter.id !== chapterId
           ? chapter
           : {
-              ...chapter,
-              sections: chapter.sections.map((section) =>
-                section.id === sectionId ? { ...section, [field]: value } : section
-              ),
-            }
+            ...chapter,
+            sections: chapter.sections.map((section: ISection) =>
+              section.id === sectionId ? { ...section, [field]: value } : section
+            ),
+          }
       )
     );
   };
@@ -389,7 +417,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
         prev.map((chapter) =>
           chapter.id !== chapterId
             ? chapter
-            : { ...chapter, sections: chapter.sections.filter((section) => section.id !== sectionId) }
+            : { ...chapter, sections: chapter.sections.filter((section: ISection) => section.id !== sectionId) }
         )
       );
       setExpandedSections((prev) => {
@@ -421,25 +449,26 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
         chapter.id !== chapterId
           ? chapter
           : {
-              ...chapter,
-              sections: chapter.sections.map((section) =>
-                section.id !== sectionId
-                  ? section
-                  : {
-                      ...section,
-                      learningMaterials: [
-                        ...section.learningMaterials,
-                        {
-                          id,
-                          title: '',
-                          type,
-                          url: '',
-                          order: section.learningMaterials.length + 1,
-                        } as ILearningMaterial,
-                      ],
-                    }
-              ),
-            }
+            ...chapter,
+            sections: chapter.sections.map((section: ISection) =>
+              section.id !== sectionId
+                ? section
+                : {
+                  ...section,
+                  learningMaterials: [
+                    ...section.learningMaterials,
+                    {
+                      id,
+                      title: '',
+                      type,
+                      url: '',
+                      preview: false,
+                      order: section.learningMaterials.length + 1,
+                    },
+                  ],
+                }
+            ),
+          }
       )
     );
   };
@@ -452,18 +481,18 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
           chapter.id !== chapterId
             ? chapter
             : {
-                ...chapter,
-                sections: chapter.sections.map((section) =>
-                  section.id !== sectionId
-                    ? section
-                    : {
-                        ...section,
-                        learningMaterials: section.learningMaterials.filter(
-                          (material) => material.id !== materialId
-                        ),
-                      }
-                ),
-              }
+              ...chapter,
+              sections: chapter.sections.map((section: ISection) =>
+                section.id !== sectionId
+                  ? section
+                  : {
+                    ...section,
+                    learningMaterials: section.learningMaterials.filter(
+                      (material: ILearningMaterial) => material.id !== materialId
+                    ),
+                  }
+              ),
+            }
         )
       );
     }
@@ -496,9 +525,9 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
       });
 
       // Thumbnail is generated in parallel, so it never delays the upload
-      createFilePreview(file).then((preview) => {
-        if (preview && !controller.signal.aborted) {
-          updateLearningMaterial(chapterId, sectionId, materialId, { preview });
+      createFilePreview(file).then((previewUrl) => {
+        if (previewUrl && !controller.signal.aborted) {
+          updateLearningMaterial(chapterId, sectionId, materialId, { previewUrl });
         }
       });
 
@@ -573,22 +602,22 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
       case 'video':
         return { icon: Video, color: 'text-green-400' };
       case 'document':
-        return { icon: File, color: 'text-blue-400' };
+        return { icon: FileIcon, color: 'text-blue-400' };
       case 'quiz':
         return { icon: ClipboardList, color: 'text-orange-400' };
       case 'assignment':
         return { icon: FileText, color: 'text-purple-400' };
       default:
-        return { icon: File, color: 'text-gray-400' };
+        return { icon: FileIcon, color: 'text-gray-400' };
     }
   };
 
   // ---------- Upload progress box ----------
-  const renderUploadProgress = (material: any) => {
+  const renderUploadProgress = (material: ILearningMaterial) => {
     if (!material.uploading && !material.uploadStatus) return null;
 
     const progress = Math.round(Number(material.uploadProgress) || 0);
-    const status: string = material.uploadStatus || 'uploading';
+    const status: UploadStatus = material.uploadStatus || 'uploading';
     const speed = material.uploadSpeed || 0;
     const bytesTransferred = material.bytesTransferred || 0;
     const totalBytes = material.totalBytes || 0;
@@ -828,7 +857,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
                   {chapter.sections.length} sections
                 </span>
                 <span className="px-3 py-1 bg-slate-600 text-slate-300 text-sm rounded-full">
-                  {chapter.sections.reduce((total, section) => total + section.learningMaterials.length, 0)} materials
+                  {chapter.sections.reduce((total: number, section: ISection) => total + section.learningMaterials.length, 0)} materials
                 </span>
                 <button
                   type="button"
@@ -854,7 +883,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
 
               {/* Sections */}
               <div className="space-y-3">
-                {chapter.sections.map((section, sectionIndex) => (
+                {chapter.sections.map((section: ISection, sectionIndex: number) => (
                   <div key={section.id} className="bg-slate-700/30 border border-slate-600/50 rounded-lg">
                     {/* Section Header */}
                     <div className="p-3 border-b border-slate-600/50">
@@ -907,7 +936,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
 
                         {/* Learning Materials */}
                         <div className="space-y-2">
-                          {section.learningMaterials.map((material, materialIndex) => {
+                          {section.learningMaterials.map((material: ILearningMaterial, materialIndex: number) => {
                             const { icon: Icon, color } = getMaterialIcon(material.type);
                             return (
                               <div key={material.id} className="bg-slate-600/30 border border-slate-500/50 rounded-lg p-3">
@@ -978,7 +1007,9 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
                                           type="file"
                                           accept={material.type === 'video' ? 'video/*' : '.pdf,.doc,.docx,.ppt,.pptx,.txt'}
                                           onChange={async (e) => {
-                                            const file = e.target.files?.[0];
+                                            const input = e.target;
+                                            const file = input.files?.[0];
+                                            input.value = ''; // lets the same file be picked again after a cancel or failure
                                             if (!file) return;
                                             if (!material.title) {
                                               updateLearningMaterial(chapter.id, section.id, material.id, {
@@ -1042,7 +1073,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
                                                 <div className="space-y-2 text-sm">
                                                   <div className="flex items-center justify-between text-slate-300">
                                                     <div className="flex items-center space-x-2">
-                                                      <File className="w-4 h-4" />
+                                                      <FileIcon className="w-4 h-4" />
                                                       <span className="font-medium truncate max-w-xs">{material.fileName}</span>
                                                     </div>
                                                     <a
@@ -1052,18 +1083,18 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
                                                       className="inline-flex items-center space-x-1 text-blue-400 hover:text-blue-300 underline transition-colors flex-shrink-0 ml-2"
                                                     >
                                                       <span>View</span>
-                                                      <Link className="w-3 h-3" />
+                                                      <LinkIcon className="w-3 h-3" />
                                                     </a>
                                                   </div>
 
                                                   <div className="grid grid-cols-2 gap-4 text-xs text-slate-400">
-                                                    {material.fileSize && (
+                                                    {!!material.fileSize && (
                                                       <div className="flex justify-between">
                                                         <span>Size:</span>
                                                         <span className="font-mono">{formatFileSize(material.fileSize)}</span>
                                                       </div>
                                                     )}
-                                                    {material.duration && (
+                                                    {!!material.duration && (
                                                       <div className="flex justify-between">
                                                         <span>Duration:</span>
                                                         <span className="font-mono">{formatDuration(material.duration)}</span>
@@ -1105,7 +1136,7 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
                               onClick={() => addLearningMaterial(chapter.id, section.id, 'document')}
                               className="inline-flex items-center px-3 py-2 bg-blue-600/20 text-blue-400 border border-blue-600/30 rounded-lg text-sm hover:bg-blue-600/30 transition-colors"
                             >
-                              <File className="w-4 h-4 mr-1" />
+                              <FileIcon className="w-4 h-4 mr-1" />
                               Add Document
                             </button>
                             <button
@@ -1150,3 +1181,4 @@ const CourseSections: React.FC<CourseSectionsProps> = ({
 };
 
 export default CourseSections;
+

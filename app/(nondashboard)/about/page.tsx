@@ -10,6 +10,7 @@ import {
   Target,
   Users,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import React from "react";
 
@@ -188,7 +189,7 @@ export default function AboutPage() {
               ))}
             </ul>
           </div>
-          <img
+          <Image
             src="https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=800&h=600&fit=crop"
             alt="Students learning together"
             className="h-72 w-full rounded-xl border object-cover sm:h-96"
@@ -245,7 +246,7 @@ export default function AboutPage() {
         <div className="grid gap-4 md:grid-cols-3">
           {teamMembers.map((member) => (
             <div key={member.name} className="rounded-xl border bg-card p-6">
-              <img
+              <Image
                 src={member.image}
                 alt={member.name}
                 className="h-20 w-20 rounded-full border object-cover"
@@ -276,7 +277,7 @@ export default function AboutPage() {
                 “{t.text}”
               </blockquote>
               <figcaption className="mt-6 flex items-center gap-3">
-                <img
+                <Image
                   src={t.image}
                   alt=""
                   className="h-10 w-10 rounded-full object-cover"

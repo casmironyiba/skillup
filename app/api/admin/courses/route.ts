@@ -7,6 +7,7 @@ import connectDB from '@/lib/connectDB'
 import Course from '@/models/Course'
 import User from '@/models/User'
 import { requireAdmin } from '@/lib/auth/requireAdmin'
+import type { CourseStatus } from '@/types/user'
 
 /* ---------------------------- cloudinary --------------------------------- */
 // Uploads happen in the browser with an unsigned preset, so only secure_urls are stored.
@@ -74,14 +75,20 @@ async function destroyAssets(assets: CloudAsset[]) {
 
 /* ------------------------------ config ----------------------------------- */
 // 'Edited' = an instructor changed a course after it was reviewed (set by the instructor PATCH route).
-const STATUSES = ['Draft', 'Pending', 'Edited', 'Approved', 'Published', 'Rejected'] as const
+const STATUSES: readonly CourseStatus[] = ['Draft', 'Pending', 'Edited', 'Approved', 'Published', 'Rejected']
+
+type AdminAction = 'Approved' | 'Published' | 'Rejected'
 
 // What an admin may do, and which statuses each action may start from.
-const ADMIN_TRANSITIONS: Record<string, string[]> = {
+const ADMIN_TRANSITIONS: Record<AdminAction, CourseStatus[]> = {
   Approved: ['Pending', 'Edited', 'Rejected', 'Published'], // Published -> Approved is "unpublish"
   Published: ['Approved'],
   Rejected: ['Pending', 'Edited', 'Approved'],
 }
+
+// Own-property check, so values like "constructor" or "toString" can't pass as actions
+const isAdminAction = (s: unknown): s is AdminAction =>
+  typeof s === 'string' && Object.prototype.hasOwnProperty.call(ADMIN_TRANSITIONS, s)
 
 const BASE_FILTER = { instructorId: { $exists: true, $ne: null } } // instructor-created courses only
 
@@ -95,15 +102,15 @@ const SORTS: Record<string, Record<string, 1 | -1>> = {
   title: { title: 1 },
   price_desc: { price: -1 },
   price_asc: { price: 1 },
-  popular: { enrolledCount: -1 },
+  popular: { enrollmentCount: -1 },
 }
 
 /* -------------------------------- GET ------------------------------------ */
 export async function GET(req: NextRequest) {
   try {
-    await connectDB()
     const denied = await requireAdmin()
     if (denied) return denied
+    await connectDB()
 
     const sp = req.nextUrl.searchParams
     const page = Math.max(1, Number(sp.get('page')) || 1)
@@ -119,7 +126,7 @@ export async function GET(req: NextRequest) {
     if (status && (STATUSES as readonly string[]).includes(status)) filter.status = status
     if (category) filter.category = category
     if (level) filter.level = level
-    if (instructor) filter.instructorId = instructor // narrow to one instructor
+    if (instructor && mongoose.isValidObjectId(instructor)) filter.instructorId = instructor // narrow to one instructor
 
     if (search) {
       const rx = new RegExp(escapeRegex(search), 'i')
@@ -188,27 +195,24 @@ export async function GET(req: NextRequest) {
 // Body: { ids: string[], status: 'Approved' | 'Published' | 'Rejected', rejectionReason?: string }
 export async function PATCH(req: NextRequest) {
   try {
-    await connectDB()
     const denied = await requireAdmin()
     if (denied) return denied
+    await connectDB()
 
     const { ids, status, rejectionReason } = await req.json().catch(() => ({}))
     if (!validIds(ids)) return NextResponse.json({ message: 'Invalid course ids' }, { status: 400 })
-    if (!ADMIN_TRANSITIONS[status]) return NextResponse.json({ message: 'Invalid status' }, { status: 400 })
+    if (!isAdminAction(status)) return NextResponse.json({ message: 'Invalid status' }, { status: 400 })
     if (status === 'Rejected' && (typeof rejectionReason !== 'string' || !rejectionReason.trim()))
       return NextResponse.json({ message: 'A rejection reason is required' }, { status: 400 })
+
+    const base = { status, lastUpdatedAt: new Date(), lastUpdatedBy: 'admin' as const }
 
     // Only courses currently in a valid starting state move; anything the instructor just edited is skipped, not overwritten.
     const result = await Course.updateMany(
       { _id: { $in: ids }, ...BASE_FILTER, status: { $in: ADMIN_TRANSITIONS[status] } },
-      {
-        $set: {
-          status,
-          rejectionReason: status === 'Rejected' ? rejectionReason.trim().slice(0, 1000) : null,
-          lastUpdatedAt: new Date(),
-          lastUpdatedBy: 'admin',
-        },
-      },
+      status === 'Rejected'
+        ? { $set: { ...base, rejectionReason: rejectionReason.trim().slice(0, 1000) } }
+        : { $set: base, $unset: { rejectionReason: 1 } }, // approving/publishing clears an old reason
       { runValidators: true }
     )
 
@@ -223,9 +227,9 @@ export async function PATCH(req: NextRequest) {
 // Body: { ids: string[] } — removes the courses, then every Cloudinary file referenced inside them
 export async function DELETE(req: NextRequest) {
   try {
-    await connectDB()
     const denied = await requireAdmin()
     if (denied) return denied
+    await connectDB()
 
     const { ids } = await req.json().catch(() => ({}))
     if (!validIds(ids)) return NextResponse.json({ message: 'Invalid course ids' }, { status: 400 })
@@ -251,3 +255,4 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ message: 'Failed to delete courses' }, { status: 500 })
   }
 }
+

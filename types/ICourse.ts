@@ -1,3 +1,6 @@
+import { IChapter } from "@/models/Course";
+import { ISection } from "./ISection";
+
 interface ICourse {
   id?: string;
   instructorId?: string;

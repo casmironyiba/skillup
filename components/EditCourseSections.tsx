@@ -70,12 +70,12 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
           ? chapter
           : {
               ...chapter,
-              sections: (chapter.sections ?? []).map((section) =>
+              sections: (chapter.sections ?? []).map((section:ISection) =>
                 section.id !== sectionId
                   ? section
                   : {
                       ...section,
-                      learningMaterials: (section.learningMaterials ?? []).map((material) =>
+                      learningMaterials: (section.learningMaterials ?? []).map((material:ILearningMaterial) =>
                         material.id === materialId ? { ...material, ...patch } : material
                       ),
                     }
@@ -156,6 +156,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
         title: `Chapter ${prev.length + 1}`,
         description: '',
         sections: [],
+        isPublished:false,
         order: prev.length + 1,
       } as IChapter,
     ]);
@@ -172,7 +173,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
     if (confirm('Are you sure you want to delete this chapter? All sections and content will be lost.')) {
       const chapter = safeChapters.find((c) => c.id === chapterId);
       abortUploads(
-        (chapter?.sections ?? []).flatMap((s) => (s.learningMaterials ?? []).map((m) => m.id))
+        (chapter?.sections ?? []).flatMap((s:ISection) => (s.learningMaterials ?? []).map((m:ILearningMaterial) => m.id))
       );
       setChapters((prev) => prev.filter((c) => c.id !== chapterId));
       setExpandedChapter(null);
@@ -207,6 +208,8 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
                   title: `Section ${(chapter.sections ?? []).length + 1}`,
                   description: '',
                   learningMaterials: [],
+                  isPublished:false,
+                  preview:false,
                   order: (chapter.sections ?? []).length + 1,
                 } as ISection,
               ],
@@ -223,7 +226,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
           ? chapter
           : {
               ...chapter,
-              sections: (chapter.sections ?? []).map((section) =>
+              sections: (chapter.sections ?? []).map((section:ISection) =>
                 section.id === sectionId ? { ...section, [field]: value } : section
               ),
             }
@@ -235,8 +238,8 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
     if (confirm('Are you sure you want to delete this section? All learning materials will be lost.')) {
       const section = safeChapters
         .find((c) => c.id === chapterId)
-        ?.sections?.find((s) => s.id === sectionId);
-      abortUploads((section?.learningMaterials ?? []).map((m) => m.id));
+        ?.sections?.find((s:ISection) => s.id === sectionId);
+      abortUploads((section?.learningMaterials ?? []).map((m:ILearningMaterial) => m.id));
 
       setChapters((prev) =>
         prev.map((chapter) =>
@@ -244,7 +247,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
             ? chapter
             : {
                 ...chapter,
-                sections: (chapter.sections ?? []).filter((s) => s.id !== sectionId),
+                sections: (chapter.sections ?? []).filter((s:ISection) => s.id !== sectionId),
               }
         )
       );
@@ -258,7 +261,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
         if (chapter.id !== chapterId) return chapter;
 
         const sections = chapter.sections ?? [];
-        const i = sections.findIndex((s) => s.id === sectionId);
+        const i = sections.findIndex((s:ISection) => s.id === sectionId);
         const j = direction === 'up' ? i - 1 : i + 1;
         if (i < 0 || j < 0 || j >= sections.length) return chapter;
 
@@ -281,7 +284,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
           ? chapter
           : {
               ...chapter,
-              sections: (chapter.sections ?? []).map((section) =>
+              sections: (chapter.sections ?? []).map((section:ISection) =>
                 section.id !== sectionId
                   ? section
                   : {
@@ -322,13 +325,13 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
             ? chapter
             : {
                 ...chapter,
-                sections: (chapter.sections ?? []).map((section) =>
+                sections: (chapter.sections ?? []).map((section:ISection) =>
                   section.id !== sectionId
                     ? section
                     : {
                         ...section,
                         learningMaterials: (section.learningMaterials ?? []).filter(
-                          (material) => material.id !== materialId
+                          (material:ILearningMaterial) => material.id !== materialId
                         ),
                       }
                 ),
@@ -444,7 +447,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
                           (total, chapter) =>
                             total +
                             (chapter.sections?.reduce(
-                              (sectionTotal, section) => sectionTotal + (section.learningMaterials?.length || 0),
+                              (sectionTotal:number, section:ISection) => sectionTotal + (section.learningMaterials?.length || 0),
                               0
                             ) || 0),
                           0
@@ -518,7 +521,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 4V2C7 1.45 7.45 1 8 1H16C16.55 1 17 1.45 17 2V4H20C20.55 4 21 4.45 21 5S20.55 6 20 6H19V19C19 20.1 18.1 21 17 21H7C5.9 21 5 20.1 5 19V6H4C3.45 6 3 5.55 3 5S3.45 4 4 4H7Z" />
                           </svg>
                           {(chapter.sections || []).reduce(
-                            (total, section) => total + (section.learningMaterials?.length || 0),
+                            (total:number, section:ISection) => total + (section.learningMaterials?.length || 0),
                             0
                           )}{' '}
                           materials
@@ -637,7 +640,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
                       </Button>
                     </div>
                   ) : (
-                    (chapter.sections || []).map((section, sectionIndex) => (
+                    (chapter.sections || []).map((section:ISection, sectionIndex:number) => (
                       <div
                         key={section.id}
                         className="bg-slate-700/30 backdrop-blur-sm border border-slate-600/50 rounded-xl overflow-hidden hover:border-slate-500/50 transition-all duration-300"
@@ -796,7 +799,7 @@ const EditCourseSections = ({ chapters = [], setChapters, courseId }: CourseSect
                                 </div>
                               ) : (
                                 <>
-                                  {section.learningMaterials.map((material) => (
+                                  {section.learningMaterials.map((material:ILearningMaterial) => (
                                     <div
                                       key={material.id}
                                       className="bg-slate-600/20 backdrop-blur-sm border border-slate-500/30 rounded-lg p-4 hover:border-slate-400/50 transition-all duration-300"

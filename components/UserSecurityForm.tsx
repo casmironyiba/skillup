@@ -1,25 +1,117 @@
-import { AlertTriangle, Edit3, Save, Trash2, Lock } from "lucide-react";
-import { FC, useState } from "react";
+'use client'
+import React, { useEffect, useState } from 'react'
+import { AlertTriangle, Loader2, Lock, Save, Trash2, Edit3 } from 'lucide-react'
 
 interface Props {
-  showNotification: (message: string, type?: string) => void;
-  setShowDeleteModal: React.Dispatch<React.SetStateAction<boolean>>
+  showNotification: (message: string, type?: string) => void
 }
-const UserSecurityForm: FC<Props> = ({ showNotification, setShowDeleteModal }) => {
 
-  const [passwords, setPasswords] = useState({ current: '', new: '', confirm: '' });
-  const [showPasswordFields, setShowPasswordFields] = useState(false);
+const EMPTY = { current: '', next: '', confirm: '' }
+const MIN_LEN = 8
 
-  const handlePasswordChange = () => {
-    if (passwords.new !== passwords.confirm) {
-      showNotification('New passwords do not match', 'error');
-      return;
+const inputClass =
+  'w-full px-4 py-3 rounded-lg border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20'
+
+interface Props {
+  showNotification: (message: string, type?: string) => void
+  setShowDeleteModal?: (open: boolean) => void
+}
+
+export default function UserSecurityForm({ showNotification }: Props) {
+  const [hasPassword, setHasPassword] = useState<boolean | null>(null)
+  const [passwords, setPasswords] = useState(EMPTY)
+  const [showPasswordFields, setShowPasswordFields] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  const [showDelete, setShowDelete] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [confirmText, setConfirmText] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch('/api/users/me/password')
+        const data = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(data?.error ?? 'Failed to load security settings')
+        if (!cancelled) setHasPassword(!!data.hasPassword)
+      } catch (e: any) {
+        if (!cancelled) {
+          setHasPassword(false)
+          showNotification(e?.message ?? 'Failed to load security settings', 'error')
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
     }
-    // Mock password change
-    setPasswords({ current: '', new: '', confirm: '' });
-    setShowPasswordFields(false);
-    showNotification('Password updated successfully!');
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const resetPasswordForm = () => {
+    setPasswords(EMPTY)
+    setShowPasswordFields(false)
+  }
+
+  const handlePasswordChange = async () => {
+    if (!passwords.current) return showNotification('Enter your current password', 'error')
+    if (passwords.next.length < MIN_LEN) {
+      return showNotification(`New password must be at least ${MIN_LEN} characters`, 'error')
+    }
+    if (passwords.next !== passwords.confirm) {
+      return showNotification('New passwords do not match', 'error')
+    }
+    if (passwords.next === passwords.current) {
+      return showNotification('New password must be different from the current one', 'error')
+    }
+
+    setSaving(true)
+    try {
+      const res = await fetch('/api/users/me/password', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: passwords.current, newPassword: passwords.next }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.error ?? 'Failed to change password')
+
+      resetPasswordForm()
+      showNotification('Password updated successfully!')
+    } catch (e: any) {
+      showNotification(e?.message ?? 'Failed to change password', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const closeDelete = () => {
+    if (deleting) return
+    setShowDelete(false)
+    setDeletePassword('')
+    setConfirmText('')
+    setDeleteError('')
+  }
+
+  const handleDelete = async () => {
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      const res = await fetch('/api/users/me', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirm: confirmText, password: hasPassword ? deletePassword : undefined }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.error ?? 'Failed to delete account')
+
+      window.location.href = '/' // full reload so no signed-in state lingers
+    } catch (e: any) {
+      setDeleteError(e?.message ?? 'Failed to delete account')
+      setDeleting(false)
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -30,30 +122,44 @@ const UserSecurityForm: FC<Props> = ({ showNotification, setShowDeleteModal }) =
             <div className="w-10 h-10 bg-gradient-to-br from-orange-500 to-red-600 rounded-lg flex items-center justify-center">
               <Lock size={20} className="text-white" />
             </div>
-            <h2 className="text-xl font-semibold text-gray-900">Password & Security</h2>
+            <h2 className="text-xl font-semibold text-gray-900">Password &amp; Security</h2>
           </div>
-          <button
-            onClick={() => setShowPasswordFields(!showPasswordFields)}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"
-          >
-            <Edit3 size={16} />
-            Change Password
-          </button>
+          {hasPassword && (
+            <button
+              type="button"
+              onClick={() => (showPasswordFields ? resetPasswordForm() : setShowPasswordFields(true))}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors"
+            >
+              <Edit3 size={16} />
+              {showPasswordFields ? 'Cancel' : 'Change Password'}
+            </button>
+          )}
         </div>
 
-        {showPasswordFields && (
+        {hasPassword === null && (
+          <div className="flex justify-center py-4">
+            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+          </div>
+        )}
+
+        {hasPassword === false && (
+          <p className="text-gray-600">
+            Your account signs in with Google, so there is no password to manage here.
+          </p>
+        )}
+
+        {hasPassword && showPasswordFields && (
           <div className="space-y-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">Current Password</label>
-              <div className="relative">
-                <input
-                  type="password"
-                  value={passwords.current}
-                  onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
-                  className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-                  placeholder="Enter current password"
-                />
-              </div>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={passwords.current}
+                onChange={(e) => setPasswords({ ...passwords, current: e.target.value })}
+                className={inputClass}
+                placeholder="Enter current password"
+              />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -61,20 +167,21 @@ const UserSecurityForm: FC<Props> = ({ showNotification, setShowDeleteModal }) =
                 <label className="block text-sm font-medium text-gray-700 mb-2">New Password</label>
                 <input
                   type="password"
-                  value={passwords.new}
-                  onChange={(e) => setPasswords({ ...passwords, new: e.target.value })}
-                  className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-                  placeholder="Enter new password"
+                  autoComplete="new-password"
+                  value={passwords.next}
+                  onChange={(e) => setPasswords({ ...passwords, next: e.target.value })}
+                  className={inputClass}
+                  placeholder={`At least ${MIN_LEN} characters`}
                 />
               </div>
-
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Confirm Password</label>
                 <input
                   type="password"
+                  autoComplete="new-password"
                   value={passwords.confirm}
                   onChange={(e) => setPasswords({ ...passwords, confirm: e.target.value })}
-                  className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                  className={inputClass}
                   placeholder="Confirm new password"
                 />
               </div>
@@ -82,18 +189,19 @@ const UserSecurityForm: FC<Props> = ({ showNotification, setShowDeleteModal }) =
 
             <div className="flex gap-3 pt-4">
               <button
+                type="button"
                 onClick={handlePasswordChange}
-                className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-lg hover:from-blue-600 hover:to-purple-700 transition-all shadow-lg shadow-blue-500/25"
+                disabled={saving}
+                className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-lg hover:from-blue-600 hover:to-purple-700 transition-all shadow-lg shadow-blue-500/25 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Save size={16} />
-                Update Password
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                {saving ? 'Updating...' : 'Update Password'}
               </button>
               <button
-                onClick={() => {
-                  setShowPasswordFields(false);
-                  setPasswords({ current: '', new: '', confirm: '' });
-                }}
-                className="px-6 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                type="button"
+                onClick={resetPasswordForm}
+                disabled={saving}
+                className="px-6 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -116,143 +224,85 @@ const UserSecurityForm: FC<Props> = ({ showNotification, setShowDeleteModal }) =
         </p>
 
         <button
-          onClick={() => setShowDeleteModal(true)}
+          type="button"
+          onClick={() => setShowDelete(true)}
           className="flex items-center gap-2 px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-all shadow-lg shadow-red-500/25"
         >
           <Trash2 size={16} />
           Delete Account
         </button>
       </div>
+
+      {/* Delete confirmation modal */}
+      {showDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-12 h-12 bg-red-100 rounded-full flex items-center justify-center">
+                <AlertTriangle size={24} className="text-red-600" />
+              </div>
+              <h3 className="text-xl font-semibold text-gray-900">Delete Account</h3>
+            </div>
+
+            <p className="text-gray-600 mb-4">
+              This permanently deletes your profile, notifications and course enrollments. This action
+              cannot be undone.
+            </p>
+
+            {deleteError && (
+              <div className="mb-4 p-3 rounded-lg bg-red-50 text-red-800 text-sm">{deleteError}</div>
+            )}
+
+            <div className="space-y-4">
+              {hasPassword && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Your password</label>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    className={inputClass}
+                    disabled={deleting}
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Type <span className="font-mono font-bold">DELETE</span> to confirm
+                </label>
+                <input
+                  type="text"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  className={inputClass}
+                  disabled={deleting}
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-6">
+              <button
+                type="button"
+                onClick={closeDelete}
+                disabled={deleting}
+                className="flex-1 px-4 py-3 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={deleting || confirmText !== 'DELETE' || (hasPassword === true && !deletePassword)}
+                className="flex-1 px-4 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {deleting && <Loader2 size={16} className="animate-spin" />}
+                {deleting ? 'Deleting...' : 'Delete Account'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
-  );
+  )
 }
-
-export default UserSecurityForm
-
-// 'use client';
-//
-// import React, { useState } from 'react';
-// import { reauthenticateWithCredential, EmailAuthProvider, updatePassword, deleteUser } from 'firebase/auth';
-// import { useAuth } from "@/context/AuthContext";
-//
-// export default function SecurityPage() {
-//   const { user } = useAuth();
-//
-//   const [oldPassword, setOldPassword] = useState('');
-//   const [newPassword, setNewPassword] = useState('');
-//   const [status, setStatus] = useState('');
-//   const [showDeleteWarning, setShowDeleteWarning] = useState(false);
-//
-//   const handleChangePassword = async () => {
-//     if (!user || !user.email) return;
-//
-//     try {
-//       // Reauthenticate user
-//       const credential = EmailAuthProvider.credential(user.email, oldPassword);
-//       await reauthenticateWithCredential(user, credential);
-//
-//       // Then update password
-//       await updatePassword(user, newPassword);
-//       setStatus('✅ Password updated!');
-//       setOldPassword('');
-//       setNewPassword('');
-//     } catch (err: any) {
-//       setStatus(`❌ ${err.message}`);
-//     }
-//   };
-//
-//   const handleDeleteAccount = async () => {
-//     if (!user) return;
-//
-//     try {
-//       await deleteUser(user);
-//       alert('Account deleted successfully.');
-//     } catch (err: any) {
-//       alert(`Error: ${err.message}`);
-//     }
-//   };
-//
-//   return (
-//     <div className="w-full h-[400px] p-2">
-//       <h1 className="text-2xl font-bold  flex justify-center items-center mt-5 mb-5 ">Security Settings</h1>
-//
-//       {/* Change Password */}
-//       <div className="h-[200px] bg-white p-4 rounded-md shadow space-y-4">
-//         <h2 className="text-lg font-semibold ">Change Password</h2>
-//         <div className=' h-[150px] w-[600px] p-2 flex justify-around items-left flex-col'>
-//           <div className='h-[50px] flex justify-around items-center '>
-//             <input
-//               type="password"
-//               placeholder="Current password"
-//               className="w-[230px] border p-2 rounded text-black"
-//               value={oldPassword}
-//               onChange={(e) => setOldPassword(e.target.value)}
-//             />
-//             <input
-//               type="password"
-//               placeholder="New password"
-//               className="w-[230px] border p-2 rounded text-black"
-//               value={newPassword}
-//               onChange={(e) => setNewPassword(e.target.value)}
-//             />
-//
-//           </div>
-//           <button
-//             onClick={handleChangePassword}
-//             className="bg-blue-600 text-white px-4 py-3 rounded-md mt-2"
-//           >
-//             Update Password
-//           </button>
-//           {status && <p className="text-sm text-gray-700 mt-2">{status}</p>}
-//         </div>
-//       </div>
-//       {/* Delete Account */}
-//       <div className="h-[120px] space-y-2 shadow mt-5">
-//         <h2 className="text-lg font-semibold text-red-600">Delete my account</h2>
-//         <button
-//           onClick={() => setShowDeleteWarning(true)}
-//           className="bg-red-600 text-white px-4 py-2 rounded"
-//         >
-//           Delete My Account
-//         </button>
-//       </div>
-//
-//       {/* Delete Confirmation Modal */}
-//       {showDeleteWarning && (
-//         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-//           <div className="bg-white p-6 rounded-lg shadow-md relative w-full max-w-md">
-//             {/* Close (X) button */}
-//             <button
-//               onClick={() => setShowDeleteWarning(false)}
-//               className="absolute top-2 right-2 text-gray-500 hover:text-gray-700"
-//             >
-//               ❌
-//             </button>
-//
-//             <h3 className="text-lg font-bold text-red-600 mb-4">Confirm Deletion</h3>
-//             <p className="text-sm text-gray-700 mb-6">
-//               Are you sure you want to delete your account? This action is irreversible.
-//             </p>
-//
-//             <div className="flex justify-end gap-4">
-//               <button
-//                 onClick={() => setShowDeleteWarning(false)}
-//                 className="px-4 py-2 rounded border"
-//               >
-//                 Cancel
-//               </button>
-//               <button
-//                 onClick={handleDeleteAccount}
-//                 className="px-4 py-2 rounded bg-red-600 text-white hover:bg-red-700"
-//               >
-//                 Proceed
-//               </button>
-//             </div>
-//           </div>
-//         </div>
-//       )}
-//     </div>
-//   );
-// }
-//
-

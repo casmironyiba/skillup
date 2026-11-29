@@ -1,3 +1,5 @@
+import { IBaseUser, IInstructorProfile } from "./user"
+
 export type PublicMetadata =
   | {
     userType: 'student'

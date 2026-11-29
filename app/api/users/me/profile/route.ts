@@ -8,6 +8,7 @@ import { toSafeUser } from '@/lib/auth/sanitize'
 const toProfile = (u: any) => {
   const sp = u.studentProfile ?? {}
   const ip = u.instructorProfile ?? {}
+  const ap = u.adminProfile ?? {}
   return {
     // common
     name: u.name ?? '',
@@ -28,6 +29,11 @@ const toProfile = (u: any) => {
     timeZone: ip.timeZone ?? '',
     personalWebsite: ip.personalWebsite ?? '',
     linkedinProfile: ip.linkedinProfile ?? '',
+    // admin (adminLevel and permissions are read-only here)
+    department: ap.department ?? '',
+    jobTitle: ap.jobTitle ?? '',
+    adminLevel: ap.adminLevel ?? '',
+    permissions: ap.permissions ?? [],
   }
 }
 
@@ -129,6 +135,12 @@ export async function PATCH(req: Request) {
       if ('certifications' in body) next.certifications = cleanList(body.certifications)
       if ('languages' in body) next.languages = cleanList(body.languages)
       user.instructorProfile = next
+    } else if (user.userType === 'admin') {
+      const next = { ...(user.adminProfile?.toObject?.() ?? {}) }
+      if ('department' in body) next.department = text(body, 'department', 100)
+      if ('jobTitle' in body) next.jobTitle = text(body, 'jobTitle', 100)
+      // adminLevel and permissions are deliberately never read from the request body
+      user.adminProfile = next
     }
 
     await user.save()
@@ -141,3 +153,5 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 })
   }
 }
+
+

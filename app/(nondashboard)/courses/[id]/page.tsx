@@ -1,3 +1,4 @@
+// app/courses/[id]/page.tsx
 import { cache } from 'react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
@@ -5,7 +6,8 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 import { CoursePurchase } from '@/components/CoursePurchase'
-import { getCourseById } from '@/lib/firebase-services/courses'
+import { getCourseById, userHasCourseAccess } from '@/lib/courses'
+import { getSessionUserId } from '@/lib/auth/session'
 
 // One fetch shared by generateMetadata and the page.
 const getCourse = cache(getCourseById)
@@ -28,6 +30,10 @@ export default async function CoursePage({ params }: Props) {
   const course = await getCourse(id)
 
   if (!course) notFound()
+
+  // Decide on the server whether to show "Buy" or "Start learning"
+  const userId = await getSessionUserId().catch(() => null)
+  const owned = userId ? await userHasCourseAccess(String(userId), course) : false
 
   const details = [
     { label: 'Instructor', value: course.instructorName },
@@ -54,14 +60,8 @@ export default async function CoursePage({ params }: Props) {
 
             {course.image && (
               <div className="relative mt-6 aspect-video overflow-hidden rounded-2xl border border-[#243056] bg-[#10172F]">
-                <Image
-                  src={course.image}
-                  alt=""
-                  fill
-                  priority
-                  sizes="(max-width: 1024px) 100vw, 65vw"
-                  className="object-cover"
-                />
+                {/* Needs res.cloudinary.com in images.remotePatterns in next.config */}
+                <Image src={course.image} alt="" fill priority sizes="(max-width: 1024px) 100vw, 65vw" className="object-cover" />
               </div>
             )}
 
@@ -90,7 +90,7 @@ export default async function CoursePage({ params }: Props) {
 
           <aside className="lg:sticky lg:top-24">
             <div className="rounded-2xl border border-[#243056] bg-[#10172F] p-6">
-              <CoursePurchase course={course} />
+              <CoursePurchase course={{ id: course.id, title: course.title, price: course.price, currency: course.currency }} owned={owned} />
             </div>
           </aside>
         </div>
@@ -98,3 +98,5 @@ export default async function CoursePage({ params }: Props) {
     </div>
   )
 }
+
+

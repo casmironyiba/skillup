@@ -1,19 +1,22 @@
+// app/api/admin/notifications/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { isValidObjectId } from "mongoose";
 import connectDB from "@/lib/connectDB";
-import User from "@/models/User"; // adjust to your user model path
+import User from "@/models/User";
 import AdminNotification from "@/models/AdminNotification";
 import UserNotification from "@/models/UserNotification";
-import { requireAdminUser } from "@/lib/auth/requireAdmin"; // changed
+import { requireAdminUser } from "@/lib/auth/requireAdmin";
 import { escapeRegex } from "@/lib/escapeRegex";
 import { AUDIENCES, PRIORITIES, MESSAGE_MAX, TITLE_MAX } from "@/types/Notification";
 
 const CHUNK = 1000;
 
+type Role = "student" | "instructor" | "admin";
+
 // GET /api/admin/notifications?search=&recipient=&priority=&page=1&limit=10
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requireAdminUser(); // changed: no argument
+    const auth = await requireAdminUser();
     if ("response" in auth) return auth.response;
 
     const { searchParams } = new URL(req.url);
@@ -57,12 +60,13 @@ export async function GET(req: NextRequest) {
     ]);
 
     // Read counts come from the per-recipient rows, so they are always current.
+    // sourceId is stored as a string, and aggregate() does not cast types, so match on strings.
     const ids = (rows as any[]).map((r) => String(r._id));
     const reads: { _id: string; count: number }[] = ids.length
       ? await UserNotification.aggregate([
-        { $match: { sourceId: { $in: ids }, isRead: true } },
-        { $group: { _id: "$sourceId", count: { $sum: 1 } } },
-      ])
+          { $match: { sourceId: { $in: ids }, isRead: true } },
+          { $group: { _id: "$sourceId", count: { $sum: 1 } } },
+        ])
       : [];
     const readMap = new Map(reads.map((r) => [r._id, r.count]));
 
@@ -106,7 +110,7 @@ export async function GET(req: NextRequest) {
 // Recipients are worked out here, never trusted from the browser.
 export async function POST(req: NextRequest) {
   try {
-    const auth = await requireAdminUser(); // changed: no argument
+    const auth = await requireAdminUser();
     if ("response" in auth) return auth.response;
     const admin = auth.user;
 
@@ -129,11 +133,12 @@ export async function POST(req: NextRequest) {
     await connectDB();
 
     let recipientIds: string[];
-    let userType: "student" | "instructor" | "admin" | undefined;
+    let userType: Role | undefined;
     let selectedUsers: string[] | undefined;
 
     if (audience === "individual") {
-      userType = body?.userType === "instructor" ? "instructor" : body?.userType==="admin" ? 'admin' : "student";
+      userType =
+        body?.userType === "instructor" ? "instructor" : body?.userType === "admin" ? "admin" : "student";
       const requested: string[] = Array.isArray(body?.userIds)
         ? [...new Set<string>(body.userIds.map(String))]
         : [];
@@ -143,23 +148,25 @@ export async function POST(req: NextRequest) {
       }
 
       // Only deliver to accounts that exist and have the chosen role.
-      const found = await User.find({
-        _id: { $in: requested },
-        $or: [{ role: userType }, { userType }],
-      })
+      const found = await User.find({ _id: { $in: requested }, userType })
         .select("_id")
         .lean();
-      recipientIds = (found as any[]).map((u) => String(u._id));
+      recipientIds = found.map((u) => String(u._id));
       selectedUsers = recipientIds;
     } else {
-      const roles =
-        audience === "students" ? ["student"] : audience === "instructors" ? ["instructor"] : audience === "admins" ? ["admin"] : ["student", "student"];
-      const found = await User.find({
-        $or: [{ userType: { $in: roles } }, { userType: { $in: roles } }],
-      })
+      const roles: Role[] =
+        audience === "students"
+          ? ["student"]
+          : audience === "instructors"
+            ? ["instructor"]
+            : audience === "admins"
+              ? ["admin"]
+              : ["student", "instructor", "admin"]; // everyone
+
+      const found = await User.find({ userType: { $in: roles } })
         .select("_id")
         .lean();
-      recipientIds = (found as any[]).map((u) => String(u._id));
+      recipientIds = found.map((u) => String(u._id));
     }
 
     if (recipientIds.length === 0) {
@@ -215,3 +222,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Failed to send notification" }, { status: 500 });
   }
 }
+

@@ -48,8 +48,8 @@ const OverviewsTab: FC<Prop> = ({ courses, recentActivity, weeklyStats }) => {
         <StatCard
           title="Total Students"
           value={courses.reduce((acc, course) => {
-            const count = Array.isArray(course.enrolledStudents)
-              ? course.enrolledStudents.length
+            const count = Array.isArray(course.enrollmentCount)
+              ? course.enrollmentCount
               : course.enrollmentCount || 0;
             return acc + count;
           }, 0)}
@@ -96,8 +96,8 @@ const OverviewsTab: FC<Prop> = ({ courses, recentActivity, weeklyStats }) => {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {courses.map((course) => {
-                const studentCount = Array.isArray(course.enrolledStudents)
-                  ? course.enrolledStudents.length
+                const studentCount = Array.isArray(course.enrollmentCount)
+                  ? course.enrollmentCount
                   : course.enrollmentCount || 0;
                 
                 const statusColors = {
@@ -267,11 +267,11 @@ const OverviewsTab: FC<Prop> = ({ courses, recentActivity, weeklyStats }) => {
           <h3 className="font-semibold text-gray-900 mb-4">Student Engagement</h3>
           <div className="space-y-4">
             {courses.slice(0, 5).map((course) => {
-              const studentCount = Array.isArray(course.enrolledStudents)
-                ? course.enrolledStudents.length
+              const studentCount = Array.isArray(course.enrollmentCount)
+                ? course.enrollmentCount
                 : course.enrollmentCount || 0;
               const maxStudents = Math.max(...courses.map(c =>
-                Array.isArray(c.enrolledStudents) ? c.enrolledStudents.length : c.enrollmentCount || 0
+                Array.isArray(c.enrollmentCount) ? c.enrollmentCount : c.enrollmentCount || 0
               ));
               const percentage = maxStudents > 0 ? (studentCount / maxStudents) * 100 : 0;
 

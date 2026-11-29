@@ -18,12 +18,12 @@ const InstructorDashboard: React.FC = () => {
     profile,
     metrics,
     weeklyStats,
-    topicPerformance,
+    // topicPerformance,
     recentActivity,
     isLoading,
     error
-  } = useInstructorDashboardData(user?.uid || '')
-  const { courses, loading } = useUserCourses(user?.uid)
+  } = useInstructorDashboardData(user?.id || '')
+  const { courses, loading } = useUserCourses(user?.id)
   // Show loading state
   if (isLoading) {
     return (

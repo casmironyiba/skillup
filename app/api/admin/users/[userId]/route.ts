@@ -128,3 +128,36 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ message: 'Failed to update user' }, { status: 500 })
   }
 }
+/* ------------------------------- DELETE ---------------------------------- */
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  try {
+    const { userId } = await params
+    await connectDB()
+    const denied = await requireAdmin()
+    if (denied) return denied
+    const me = String(await getSessionUserId())
+
+    if (!mongoose.isValidObjectId(userId)) return NextResponse.json({ message: 'User not found' }, { status: 404 })
+
+    // Same lock-out rules as deactivating: not yourself, not the last active admin
+    const problem = await lockoutGuard([userId], me)
+    if (problem) return NextResponse.json({ message: problem }, { status: 400 })
+
+    // Deleting an instructor would leave their courses with no owner
+    const courseCount = await Course.countDocuments({ instructorId: userId })
+    if (courseCount > 0) {
+      return NextResponse.json(
+        { message: `This instructor still has ${courseCount} course${courseCount === 1 ? '' : 's'}. Delete or reassign them first.` },
+        { status: 409 }
+      )
+    }
+
+    const result = await User.deleteOne({ _id: userId })
+    if (!result.deletedCount) return NextResponse.json({ message: 'User not found' }, { status: 404 })
+
+    return NextResponse.json({ ok: true })
+  } catch (err) {
+    console.error('[admin/users/:id DELETE]', err)
+    return NextResponse.json({ message: 'Failed to delete user' }, { status: 500 })
+  }
+}

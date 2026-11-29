@@ -26,11 +26,11 @@ const NotificationBell = () => {
 
   console.log(notifications)
 // const { user, userType } = useAuth();
-console.log('Bell auth state:', { uid: user?.uid, userType });
+console.log('Bell auth state:', { uid: user?.id, userType });
   // ─── Subscribe to realtime notifications ─────
 
   useEffect(() => {
-    if (!user?.uid || !userType) return;
+    if (!user?.id || !userType) return;
 
     // Clean up any previous listener first
     if (unsubscribeRef.current) {
@@ -47,7 +47,7 @@ console.log('Bell auth state:', { uid: user?.uid, userType });
     // Result: notifications always appears empty.
     // Solution: only re-run when uid or userType actually changes.
     unsubscribeRef.current = fetchNotificationsByRole(
-      user.uid,
+      user.id,
       userType as 'student' | 'instructor' | 'admin'
     );
 
@@ -58,7 +58,7 @@ console.log('Bell auth state:', { uid: user?.uid, userType });
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.uid, userType]);
+  }, [user?.id, userType]);
   // ↑ fetchNotificationsByRole intentionally omitted — uid + userType
   //   are the only real triggers for resubscribing.
 
@@ -88,7 +88,7 @@ console.log('Bell auth state:', { uid: user?.uid, userType });
 
   const handleMarkAllAsRead = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (user?.uid) await markAllAsRead(user.uid);
+    if (user?.id) await markAllAsRead(user.id);
   };
 
   const handleDelete = async (notificationId: string, e: React.MouseEvent) => {
@@ -205,7 +205,7 @@ console.log('Bell auth state:', { uid: user?.uid, userType });
             <div className="py-12 text-center">
               <Bell className="w-12 h-12 text-gray-300 mx-auto mb-3" />
               <p className="text-gray-500 text-sm font-medium">No notifications yet</p>
-              <p className="text-gray-400 text-xs mt-1">You're all caught up!</p>
+              <p className="text-gray-400 text-xs mt-1">You are all caught up!</p>
             </div>
           ) : (
             notifications.map((notification, index) => (

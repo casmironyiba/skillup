@@ -42,6 +42,7 @@ const ChapterModal = () => {
       description: data.description,
       sections: chapter?.sections ?? [],
       order: chapter?.order ?? chapters.length + 1,
+      isPublished:true
     };
 
     if (selectedChapterIndex === null) {

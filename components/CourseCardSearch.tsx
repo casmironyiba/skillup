@@ -11,7 +11,7 @@ const CourseCardSearch = ({ course, isSelected, onClick }: ISearchCourseCardProp
 
   const learners = course.enrolledStudents?.length ?? 0
   const isEnrolled =
-    !!user && !!course.enrolledStudents?.some((student: any) => student.userId === user.uid)
+    !!user && !!course.enrolledStudents?.some((student: any) => student.id === user.id)
 
   return (
     <article

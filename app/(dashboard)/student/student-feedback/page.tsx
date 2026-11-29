@@ -10,7 +10,7 @@ export default function StudentFeedbackPage() {
   return (
     <div className="min-h-screen">
       <StudentFeedbackForm
-        studentId={user?.uid as string}
+        // studentId={user?.id as string}
         studentName={userData?.name as string}
         studentEmail={user?.email as string}
       />

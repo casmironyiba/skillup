@@ -17,7 +17,7 @@ const CourseCard: React.FC<CourseCardProps> = ({ course }) => {
   }
 
   // Get the count of enrolled students instead of the array
-  const enrolledStudentsCount = course.enrolledStudents?.length || course.enrollmentCount || 0
+  const enrolledStudentsCount = course.enrollmentCount|| course.enrollmentCount || 0
   const totalLessons = course.totalLessons || course.chapters?.reduce((acc, chapter) => acc + (chapter.sections?.length || 0), 0) || 0
 
   return (

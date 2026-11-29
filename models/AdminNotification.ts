@@ -1,5 +1,5 @@
 import mongoose, { Schema } from "mongoose";
-import { AUDIENCES, PRIORITIES } from "@/types/notification";
+import { AUDIENCES, PRIORITIES } from "@/types/Notification";
 
 // One document per notification an admin sends (the history list).
 const AdminNotificationSchema = new Schema(

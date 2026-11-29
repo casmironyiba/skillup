@@ -1,3 +1,4 @@
+
 // models/CourseProgress.ts
 import mongoose, { Schema, Model, Types } from "mongoose";
 

@@ -18,10 +18,12 @@ export interface IChapterForm {
   title: string
   type: 'Text' | 'Video' | 'Quiz'
   content?: string
-  video?: File | string // File = just picked, string = already uploaded URL
+  video?: File | string
   duration?: number
-  preview?: string
+  preview?: boolean   // was string
 }
+
+
 
 interface ChapterItemProps {
   chapter: IChapterForm
@@ -152,8 +154,8 @@ const ChapterItem: FC<ChapterItemProps> = ({
 
       <div className="flex items-center space-x-2">
         <Checkbox
-          checked={chapter.freePreview ?? false}
-          onCheckedChange={(checked: any) => handleInputChange('freePreview', Boolean(checked))}
+          checked={chapter.preview ?? false}
+          onCheckedChange={(checked: any) => handleInputChange('preview', Boolean(checked))}
           id={checkboxId}
         />
         <label htmlFor={checkboxId} className="text-sm cursor-pointer">

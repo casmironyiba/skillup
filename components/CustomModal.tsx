@@ -1,6 +1,6 @@
 import React from "react";
 
-const CustomModal = ({ isOpen, onClose, children }: CustomFixedModalProps) => {
+const CustomModal = ({ isOpen, onClose, children }: ICustomFixedModalProps) => {
   if (!isOpen) return null;
 
   return (

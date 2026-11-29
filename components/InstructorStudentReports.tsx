@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -25,7 +25,9 @@ import {
   Target,
 } from 'lucide-react';
 
+// ---------------------------------------------------------------------------
 // Types
+// ---------------------------------------------------------------------------
 interface Course {
   id: string;
   title: string;
@@ -44,7 +46,7 @@ interface Student {
   email: string;
   avatar?: string;
   enrollmentDate: string;
-  lastActive: string;
+  lastActive: string | null;
   progress: number;
   grade: number;
   status: 'excellent' | 'good' | 'average' | 'struggling' | 'at-risk';
@@ -65,261 +67,308 @@ interface Student {
     total: number;
     percentage: number;
   };
-  timeSpent: number; // in hours
+  timeSpent: number; // hours
   engagement: number; // 0-100
 }
 
 interface CourseStudentReportProps {
   instructorId: string;
-  initialCourseId?: string; // Optional: pre-select a course
+  initialCourseId?: string;
 }
 
-export default function CourseStudentReportDashboard({ 
-  instructorId, 
-  initialCourseId 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const formatDate = (d?: string | null) => (d ? new Date(d).toLocaleDateString() : '—');
+
+const shortDate = (d: string) =>
+  new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+const getInitials = (name: string) =>
+  name
+    .split(' ')
+    .filter(Boolean)
+    .map((n) => n[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+const getStatusColor = (status: Student['status']) => {
+  const colors = {
+    excellent: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+    good: 'bg-blue-100 text-blue-700 border-blue-200',
+    average: 'bg-amber-100 text-amber-700 border-amber-200',
+    struggling: 'bg-orange-100 text-orange-700 border-orange-200',
+    'at-risk': 'bg-red-100 text-red-700 border-red-200',
+  };
+  return colors[status];
+};
+
+const getStatusIcon = (status: Student['status']) => {
+  if (status === 'excellent' || status === 'good') return <TrendingUp className="w-4 h-4" />;
+  if (status === 'at-risk' || status === 'struggling') return <TrendingDown className="w-4 h-4" />;
+  return <AlertCircle className="w-4 h-4" />;
+};
+
+function StatusBadge({ status }: { status: Student['status'] }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${getStatusColor(
+        status
+      )}`}
+    >
+      {getStatusIcon(status)}
+      {capitalize(status)}
+    </span>
+  );
+}
+
+function ProgressBar({ value, gradient }: { value: number; gradient: string }) {
+  return (
+    <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+      <div className={`h-full rounded-full ${gradient}`} style={{ width: `${value}%` }} />
+    </div>
+  );
+}
+
+function MetricRow({
+  label,
+  value,
+  valueClass = '',
+}: {
+  label: string;
+  value: React.ReactNode;
+  valueClass?: string;
+}) {
+  return (
+    <div className="flex justify-between items-center">
+      <span className="text-slate-600">{label}</span>
+      <span className={`font-semibold ${valueClass}`}>{value}</span>
+    </div>
+  );
+}
+
+function MetricCard({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border border-slate-200 rounded-xl p-6">
+      <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
+        {icon}
+        {title}
+      </h3>
+      <div className="space-y-3">{children}</div>
+    </div>
+  );
+}
+
+function SummaryCard({
+  gradient,
+  icon,
+  badge,
+  value,
+  label,
+  labelClass,
+}: {
+  gradient: string;
+  icon: React.ReactNode;
+  badge: string;
+  value: React.ReactNode;
+  label: string;
+  labelClass: string;
+}) {
+  return (
+    <motion.div
+      whileHover={{ scale: 1.02 }}
+      className={`bg-gradient-to-br ${gradient} rounded-xl p-6 text-white shadow-lg`}
+    >
+      <div className="flex items-center justify-between mb-2">
+        {icon}
+        <div className="bg-white/20 rounded-lg px-3 py-1 text-sm font-medium">{badge}</div>
+      </div>
+      <div className="text-3xl font-bold mb-1">{value}</div>
+      <div className={`${labelClass} text-sm`}>{label}</div>
+    </motion.div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+export default function CourseStudentReportDashboard({
+  instructorId,
+  initialCourseId,
 }: CourseStudentReportProps) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'name' | 'grade' | 'progress' | 'engagement'>('name');
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [showCourseSelector, setShowCourseSelector] = useState(false);
 
-  // Fetch instructor's courses
-  useEffect(() => {
-    fetchInstructorCourses();
-  }, [instructorId]);
+  const courseId = selectedCourse?.id;
 
-  // Fetch students when course is selected
+  // Instructor's courses. The fetch lives inside the effect, so there is no
+  // unstable function in the dependency array (fixes react-hooks/exhaustive-deps).
   useEffect(() => {
-    if (selectedCourse) {
-      fetchStudents(selectedCourse.id);
-    }
-  }, [selectedCourse]);
-
-  const fetchInstructorCourses = async () => {
-    try {
-      setLoading(true);
-      // Call your Firebase server action here
-      // const data = await getInstructorCourses(instructorId);
-      
-      // Mock data for demonstration
-      const mockCourses: Course[] = [
-        {
-          id: 'CS101',
-          title: 'Introduction to Computer Science',
-          code: 'CS 101',
-          description: 'Fundamentals of programming and computational thinking',
-          totalAssignments: 20,
-          totalQuizzes: 10,
-          totalClasses: 30,
-          startDate: '2024-01-15',
-          endDate: '2024-05-15',
-        },
-        {
-          id: 'CS201',
-          title: 'Data Structures and Algorithms',
-          code: 'CS 201',
-          description: 'Advanced programming concepts and algorithm design',
-          totalAssignments: 15,
-          totalQuizzes: 8,
-          totalClasses: 28,
-          startDate: '2024-01-15',
-          endDate: '2024-05-15',
-        },
-        {
-          id: 'CS301',
-          title: 'Database Systems',
-          code: 'CS 301',
-          description: 'Relational databases, SQL, and database design',
-          totalAssignments: 12,
-          totalQuizzes: 6,
-          totalClasses: 25,
-          startDate: '2024-01-15',
-          endDate: '2024-05-15',
-        },
-      ];
-      
-      setCourses(mockCourses);
-      
-      // Auto-select course if provided
-      if (initialCourseId) {
-        const course = mockCourses.find(c => c.id === initialCourseId);
-        if (course) setSelectedCourse(course);
-      } else if (mockCourses.length > 0) {
-        setSelectedCourse(mockCourses[0]);
+    const controller = new AbortController();
+    (async () => {
+      try {
+        setCoursesLoading(true);
+        setError(null);
+        const res = await fetch(
+          `/api/instructor/courses?instructorId=${encodeURIComponent(instructorId)}`,
+          { signal: controller.signal }
+        );
+        const json = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(json?.error || 'Failed to load courses');
+        const list: Course[] = json.courses;
+        setCourses(list);
+        setSelectedCourse(
+          (prev) =>
+            list.find((c) => c.id === prev?.id) ??
+            list.find((c) => c.id === initialCourseId) ??
+            list[0] ??
+            null
+        );
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') setError(e?.message || 'Failed to load courses');
+      } finally {
+        if (!controller.signal.aborted) setCoursesLoading(false);
       }
-    } catch (error) {
-      console.error('Error fetching courses:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    })();
+    return () => controller.abort();
+  }, [instructorId, initialCourseId]);
 
-  const fetchStudents = async (courseId: string) => {
-    try {
-      setLoading(true);
-      // Call your Firebase server action here
-      // const data = await getStudentReports(courseId);
-      
-      // Mock data - different data per course
-      const mockDataMap: { [key: string]: Student[] } = {
-        CS101: [
-          {
-            id: '1',
-            name: 'Alice Johnson',
-            email: 'alice@example.com',
-            enrollmentDate: '2024-01-15',
-            lastActive: '2024-02-14',
-            progress: 85,
-            grade: 92,
-            status: 'excellent',
-            assignments: { completed: 17, total: 20, onTime: 15, late: 2, missing: 3 },
-            quizzes: { completed: 8, total: 10, averageScore: 88 },
-            attendance: { present: 28, total: 30, percentage: 93 },
-            timeSpent: 45,
-            engagement: 88,
-          },
-          {
-            id: '2',
-            name: 'Bob Smith',
-            email: 'bob@example.com',
-            enrollmentDate: '2024-01-16',
-            lastActive: '2024-02-13',
-            progress: 62,
-            grade: 74,
-            status: 'average',
-            assignments: { completed: 13, total: 20, onTime: 10, late: 3, missing: 7 },
-            quizzes: { completed: 6, total: 10, averageScore: 72 },
-            attendance: { present: 24, total: 30, percentage: 80 },
-            timeSpent: 32,
-            engagement: 65,
-          },
-          {
-            id: '3',
-            name: 'Carol Davis',
-            email: 'carol@example.com',
-            enrollmentDate: '2024-01-14',
-            lastActive: '2024-02-10',
-            progress: 45,
-            grade: 58,
-            status: 'at-risk',
-            assignments: { completed: 9, total: 20, onTime: 6, late: 3, missing: 11 },
-            quizzes: { completed: 4, total: 10, averageScore: 55 },
-            attendance: { present: 18, total: 30, percentage: 60 },
-            timeSpent: 18,
-            engagement: 42,
-          },
-        ],
-        CS201: [
-          {
-            id: '4',
-            name: 'David Lee',
-            email: 'david@example.com',
-            enrollmentDate: '2024-01-17',
-            lastActive: '2024-02-14',
-            progress: 78,
-            grade: 86,
-            status: 'good',
-            assignments: { completed: 12, total: 15, onTime: 11, late: 1, missing: 3 },
-            quizzes: { completed: 7, total: 8, averageScore: 84 },
-            attendance: { present: 26, total: 28, percentage: 93 },
-            timeSpent: 41,
-            engagement: 82,
-          },
-          {
-            id: '5',
-            name: 'Emma Wilson',
-            email: 'emma@example.com',
-            enrollmentDate: '2024-01-15',
-            lastActive: '2024-02-14',
-            progress: 90,
-            grade: 95,
-            status: 'excellent',
-            assignments: { completed: 14, total: 15, onTime: 14, late: 0, missing: 1 },
-            quizzes: { completed: 8, total: 8, averageScore: 94 },
-            attendance: { present: 28, total: 28, percentage: 100 },
-            timeSpent: 52,
-            engagement: 95,
-          },
-        ],
-        CS301: [
-          {
-            id: '6',
-            name: 'Frank Brown',
-            email: 'frank@example.com',
-            enrollmentDate: '2024-01-18',
-            lastActive: '2024-02-13',
-            progress: 70,
-            grade: 80,
-            status: 'good',
-            assignments: { completed: 9, total: 12, onTime: 8, late: 1, missing: 3 },
-            quizzes: { completed: 5, total: 6, averageScore: 82 },
-            attendance: { present: 22, total: 25, percentage: 88 },
-            timeSpent: 38,
-            engagement: 75,
-          },
-        ],
-      };
-      
-      setStudents(mockDataMap[courseId] || []);
-    } catch (error) {
-      console.error('Error fetching students:', error);
-    } finally {
-      setLoading(false);
+  // Students of the selected course
+  useEffect(() => {
+    if (!courseId) {
+      setStudents([]);
+      return;
     }
-  };
+    const controller = new AbortController();
+    (async () => {
+      try {
+        setStudentsLoading(true);
+        setError(null);
+        const res = await fetch(`/api/instructor/courses/${courseId}/students`, {
+          signal: controller.signal,
+        });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(json?.error || 'Failed to load students');
+        setStudents(json.students);
+      } catch (e: any) {
+        if (e?.name !== 'AbortError') setError(e?.message || 'Failed to load students');
+      } finally {
+        if (!controller.signal.aborted) setStudentsLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [courseId]);
 
   // Filter and sort students
-  const filteredStudents = students
-    .filter(student => {
-      const matchesSearch = student.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                           student.email.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesFilter = filterStatus === 'all' || student.status === filterStatus;
-      return matchesSearch && matchesFilter;
-    })
-    .sort((a, b) => {
-      switch (sortBy) {
-        case 'grade':
-          return b.grade - a.grade;
-        case 'progress':
-          return b.progress - a.progress;
-        case 'engagement':
-          return b.engagement - a.engagement;
-        default:
-          return a.name.localeCompare(b.name);
-      }
-    });
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.toLowerCase();
+    return students
+      .filter(
+        (s) =>
+          (s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q)) &&
+          (filterStatus === 'all' || s.status === filterStatus)
+      )
+      .sort((a, b) => {
+        switch (sortBy) {
+          case 'grade':
+            return b.grade - a.grade;
+          case 'progress':
+            return b.progress - a.progress;
+          case 'engagement':
+            return b.engagement - a.engagement;
+          default:
+            return a.name.localeCompare(b.name);
+        }
+      });
+  }, [students, searchQuery, filterStatus, sortBy]);
 
-  // Calculate summary statistics
-  const stats = {
-    totalStudents: students.length,
-    averageGrade: students.reduce((sum, s) => sum + s.grade, 0) / students.length || 0,
-    averageProgress: students.reduce((sum, s) => sum + s.progress, 0) / students.length || 0,
-    atRiskCount: students.filter(s => s.status === 'at-risk' || s.status === 'struggling').length,
-  };
-
-  const getStatusColor = (status: Student['status']) => {
-    const colors = {
-      excellent: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-      good: 'bg-blue-100 text-blue-700 border-blue-200',
-      average: 'bg-amber-100 text-amber-700 border-amber-200',
-      struggling: 'bg-orange-100 text-orange-700 border-orange-200',
-      'at-risk': 'bg-red-100 text-red-700 border-red-200',
+  // Summary statistics
+  const stats = useMemo(() => {
+    const n = students.length;
+    return {
+      totalStudents: n,
+      averageGrade: n ? students.reduce((sum, s) => sum + s.grade, 0) / n : 0,
+      averageProgress: n ? students.reduce((sum, s) => sum + s.progress, 0) / n : 0,
+      atRiskCount: students.filter((s) => s.status === 'at-risk' || s.status === 'struggling').length,
     };
-    return colors[status];
+  }, [students]);
+
+  const exportReport = (list: Student[]) => {
+    if (!selectedCourse || list.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      [
+        'Name',
+        'Email',
+        'Status',
+        'Progress %',
+        'Grade %',
+        'Assignments done',
+        'Assignments missing',
+        'Quiz avg %',
+        'Attendance %',
+        'Engagement %',
+        'Hours spent',
+        'Last active',
+      ],
+      ...list.map((s) => [
+        s.name,
+        s.email,
+        s.status,
+        s.progress,
+        s.grade,
+        `${s.assignments.completed}/${s.assignments.total}`,
+        s.assignments.missing,
+        s.quizzes.averageScore,
+        s.attendance.percentage,
+        s.engagement,
+        s.timeSpent,
+        s.lastActive ?? '',
+      ]),
+    ];
+    const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedCourse.code.replace(/\s+/g, '-')}-report-${new Date()
+      .toISOString()
+      .slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
-  const getStatusIcon = (status: Student['status']) => {
-    if (status === 'excellent' || status === 'good') return <TrendingUp className="w-4 h-4" />;
-    if (status === 'at-risk' || status === 'struggling') return <TrendingDown className="w-4 h-4" />;
-    return <AlertCircle className="w-4 h-4" />;
+  const emailStudent = (s: Student) => {
+    const subject = encodeURIComponent(`${selectedCourse?.code ?? 'Course'} update`);
+    const body = encodeURIComponent(`Hi ${s.name.split(' ')[0]},\n\n`);
+    window.location.href = `mailto:${s.email}?subject=${subject}&body=${body}`;
   };
 
-  if (loading && !selectedCourse) {
+  // -------------------------------------------------------------------------
+  // Loading / empty states
+  // -------------------------------------------------------------------------
+  if (coursesLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center">
         <div className="text-center">
@@ -330,6 +379,25 @@ export default function CourseStudentReportDashboard({
     );
   }
 
+  if (!selectedCourse) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 flex items-center justify-center p-6">
+        <div className="text-center max-w-sm">
+          <BookOpen className="w-12 h-12 text-slate-300 mx-auto mb-4" />
+          <h2 className="text-xl font-semibold text-slate-900">
+            {error ? 'Could not load courses' : 'No courses yet'}
+          </h2>
+          <p className="text-sm text-slate-600 mt-2">
+            {error ?? 'Courses you teach will appear here.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -346,14 +414,15 @@ export default function CourseStudentReportDashboard({
                 <div className="flex items-center gap-3">
                   <BookOpen className="w-6 h-6" />
                   <div className="text-left">
-                    <div className="font-semibold text-lg">{selectedCourse?.code}</div>
-                    <div className="text-sm text-blue-100">{selectedCourse?.title}</div>
+                    <div className="font-semibold text-lg">{selectedCourse.code}</div>
+                    <div className="text-sm text-blue-100">{selectedCourse.title}</div>
                   </div>
                 </div>
-                <ChevronDown className={`w-5 h-5 transition-transform ${showCourseSelector ? 'rotate-180' : ''}`} />
+                <ChevronDown
+                  className={`w-5 h-5 transition-transform ${showCourseSelector ? 'rotate-180' : ''}`}
+                />
               </button>
 
-              {/* Course Dropdown */}
               <AnimatePresence>
                 {showCourseSelector && (
                   <motion.div
@@ -370,7 +439,7 @@ export default function CourseStudentReportDashboard({
                           setShowCourseSelector(false);
                         }}
                         className={`w-full px-6 py-4 text-left hover:bg-slate-50 transition-colors border-b border-slate-100 last:border-b-0 ${
-                          selectedCourse?.id === course.id ? 'bg-blue-50' : ''
+                          selectedCourse.id === course.id ? 'bg-blue-50' : ''
                         }`}
                       >
                         <div className="font-semibold text-slate-900">{course.code}</div>
@@ -387,52 +456,36 @@ export default function CourseStudentReportDashboard({
           </div>
 
           {/* Course Info Banner */}
-          {selectedCourse && (
-            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-6 border border-blue-100 mb-6">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="flex items-center gap-3">
+          <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-6 border border-blue-100 mb-6">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              {[
+                { icon: <FileText className="w-6 h-6 text-blue-600" />, value: selectedCourse.totalAssignments, label: 'Assignments' },
+                { icon: <Target className="w-6 h-6 text-violet-600" />, value: selectedCourse.totalQuizzes, label: 'Quizzes' },
+                { icon: <GraduationCap className="w-6 h-6 text-emerald-600" />, value: selectedCourse.totalClasses, label: 'Classes' },
+              ].map((item) => (
+                <div key={item.label} className="flex items-center gap-3">
                   <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center">
-                    <FileText className="w-6 h-6 text-blue-600" />
+                    {item.icon}
                   </div>
                   <div>
-                    <div className="text-2xl font-bold text-slate-900">{selectedCourse.totalAssignments}</div>
-                    <div className="text-sm text-slate-600">Assignments</div>
+                    <div className="text-2xl font-bold text-slate-900">{item.value}</div>
+                    <div className="text-sm text-slate-600">{item.label}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center">
-                    <Target className="w-6 h-6 text-violet-600" />
-                  </div>
-                  <div>
-                    <div className="text-2xl font-bold text-slate-900">{selectedCourse.totalQuizzes}</div>
-                    <div className="text-sm text-slate-600">Quizzes</div>
-                  </div>
+              ))}
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center">
+                  <Calendar className="w-6 h-6 text-amber-600" />
                 </div>
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center">
-                    <GraduationCap className="w-6 h-6 text-emerald-600" />
+                <div>
+                  <div className="text-sm font-semibold text-slate-900">
+                    {shortDate(selectedCourse.startDate)} - {shortDate(selectedCourse.endDate)}
                   </div>
-                  <div>
-                    <div className="text-2xl font-bold text-slate-900">{selectedCourse.totalClasses}</div>
-                    <div className="text-sm text-slate-600">Classes</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 bg-white rounded-lg flex items-center justify-center">
-                    <Calendar className="w-6 h-6 text-amber-600" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">
-                      {new Date(selectedCourse.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      {' - '}
-                      {new Date(selectedCourse.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                    </div>
-                    <div className="text-sm text-slate-600">Duration</div>
-                  </div>
+                  <div className="text-sm text-slate-600">Duration</div>
                 </div>
               </div>
             </div>
-          )}
+          </div>
 
           {/* Header */}
           <div className="flex items-center justify-between mb-6">
@@ -440,9 +493,15 @@ export default function CourseStudentReportDashboard({
               <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
                 Student Performance Dashboard
               </h1>
-              <p className="text-slate-600 mt-2">Track and analyze student progress for {selectedCourse?.code}</p>
+              <p className="text-slate-600 mt-2">
+                Track and analyze student progress for {selectedCourse.code}
+              </p>
             </div>
-            <button className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all duration-200 font-medium">
+            <button
+              onClick={() => exportReport(filteredStudents)}
+              disabled={filteredStudents.length === 0}
+              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all duration-200 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
               <Download className="w-5 h-5" />
               Export Report
             </button>
@@ -450,60 +509,44 @@ export default function CourseStudentReportDashboard({
 
           {/* Statistics Cards */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-            <motion.div
-              whileHover={{ scale: 1.02 }}
-              className="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl p-6 text-white shadow-lg"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <Users className="w-8 h-8 opacity-80" />
-                <div className="bg-white/20 rounded-lg px-3 py-1 text-sm font-medium">Total</div>
-              </div>
-              <div className="text-3xl font-bold mb-1">{stats.totalStudents}</div>
-              <div className="text-blue-100 text-sm">Enrolled Students</div>
-            </motion.div>
-
-            <motion.div
-              whileHover={{ scale: 1.02 }}
-              className="bg-gradient-to-br from-emerald-500 to-emerald-600 rounded-xl p-6 text-white shadow-lg"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <Award className="w-8 h-8 opacity-80" />
-                <div className="bg-white/20 rounded-lg px-3 py-1 text-sm font-medium">Average</div>
-              </div>
-              <div className="text-3xl font-bold mb-1">{stats.averageGrade.toFixed(1)}%</div>
-              <div className="text-emerald-100 text-sm">Class Grade</div>
-            </motion.div>
-
-            <motion.div
-              whileHover={{ scale: 1.02 }}
-              className="bg-gradient-to-br from-violet-500 to-violet-600 rounded-xl p-6 text-white shadow-lg"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <BarChart3 className="w-8 h-8 opacity-80" />
-                <div className="bg-white/20 rounded-lg px-3 py-1 text-sm font-medium">Progress</div>
-              </div>
-              <div className="text-3xl font-bold mb-1">{stats.averageProgress.toFixed(1)}%</div>
-              <div className="text-violet-100 text-sm">Course Completion</div>
-            </motion.div>
-
-            <motion.div
-              whileHover={{ scale: 1.02 }}
-              className="bg-gradient-to-br from-red-500 to-red-600 rounded-xl p-6 text-white shadow-lg"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <AlertCircle className="w-8 h-8 opacity-80" />
-                <div className="bg-white/20 rounded-lg px-3 py-1 text-sm font-medium">Alert</div>
-              </div>
-              <div className="text-3xl font-bold mb-1">{stats.atRiskCount}</div>
-              <div className="text-red-100 text-sm">At-Risk Students</div>
-            </motion.div>
+            <SummaryCard
+              gradient="from-blue-500 to-blue-600"
+              icon={<Users className="w-8 h-8 opacity-80" />}
+              badge="Total"
+              value={stats.totalStudents}
+              label="Enrolled Students"
+              labelClass="text-blue-100"
+            />
+            <SummaryCard
+              gradient="from-emerald-500 to-emerald-600"
+              icon={<Award className="w-8 h-8 opacity-80" />}
+              badge="Average"
+              value={`${stats.averageGrade.toFixed(1)}%`}
+              label="Class Grade"
+              labelClass="text-emerald-100"
+            />
+            <SummaryCard
+              gradient="from-violet-500 to-violet-600"
+              icon={<BarChart3 className="w-8 h-8 opacity-80" />}
+              badge="Progress"
+              value={`${stats.averageProgress.toFixed(1)}%`}
+              label="Course Completion"
+              labelClass="text-violet-100"
+            />
+            <SummaryCard
+              gradient="from-red-500 to-red-600"
+              icon={<AlertCircle className="w-8 h-8 opacity-80" />}
+              badge="Alert"
+              value={stats.atRiskCount}
+              label="At-Risk Students"
+              labelClass="text-red-100"
+            />
           </div>
         </div>
 
         {/* Filters and Search */}
         <div className="bg-white rounded-2xl shadow-xl border border-slate-200 p-6">
           <div className="flex flex-col md:flex-row gap-4">
-            {/* Search */}
             <div className="flex-1 relative">
               <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
               <input
@@ -515,7 +558,6 @@ export default function CourseStudentReportDashboard({
               />
             </div>
 
-            {/* Filter by Status */}
             <div className="relative">
               <select
                 value={filterStatus}
@@ -532,11 +574,10 @@ export default function CourseStudentReportDashboard({
               <Filter className="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" />
             </div>
 
-            {/* Sort By */}
             <div className="relative">
               <select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                 className="appearance-none px-6 py-3 pr-12 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all bg-white cursor-pointer min-w-[180px]"
               >
                 <option value="name">Sort by Name</option>
@@ -555,14 +596,13 @@ export default function CourseStudentReportDashboard({
             <table className="w-full">
               <thead className="bg-gradient-to-r from-slate-50 to-slate-100 border-b border-slate-200">
                 <tr>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Student</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Status</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Progress</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Grade</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Assignments</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Attendance</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Engagement</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold text-slate-700">Actions</th>
+                  {['Student', 'Status', 'Progress', 'Grade', 'Assignments', 'Attendance', 'Engagement', 'Actions'].map(
+                    (h) => (
+                      <th key={h} className="px-6 py-4 text-left text-sm font-semibold text-slate-700">
+                        {h}
+                      </th>
+                    )
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -573,14 +613,14 @@ export default function CourseStudentReportDashboard({
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -20 }}
-                      transition={{ delay: index * 0.05 }}
+                      transition={{ delay: Math.min(index, 20) * 0.05 }}
                       className="hover:bg-slate-50 transition-colors cursor-pointer"
                       onClick={() => setSelectedStudent(student)}
                     >
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white font-semibold">
-                            {student.name.split(' ').map(n => n[0]).join('')}
+                            {getInitials(student.name)}
                           </div>
                           <div>
                             <div className="font-semibold text-slate-900">{student.name}</div>
@@ -589,61 +629,73 @@ export default function CourseStudentReportDashboard({
                         </div>
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${getStatusColor(student.status)}`}>
-                          {getStatusIcon(student.status)}
-                          {student.status.charAt(0).toUpperCase() + student.status.slice(1)}
-                        </span>
+                        <StatusBadge status={student.status} />
                       </td>
                       <td className="px-6 py-4">
                         <div className="space-y-1">
-                          <div className="flex items-center justify-between text-sm">
-                            <span className="font-medium text-slate-700">{student.progress}%</span>
-                          </div>
+                          <span className="text-sm font-medium text-slate-700">{student.progress}%</span>
                           <div className="w-32 h-2 bg-slate-200 rounded-full overflow-hidden">
                             <motion.div
                               initial={{ width: 0 }}
                               animate={{ width: `${student.progress}%` }}
-                              transition={{ duration: 1, delay: index * 0.1 }}
+                              transition={{ duration: 1, delay: Math.min(index, 20) * 0.1 }}
                               className={`h-full rounded-full ${
-                                student.progress >= 80 ? 'bg-emerald-500' :
-                                student.progress >= 60 ? 'bg-blue-500' :
-                                student.progress >= 40 ? 'bg-amber-500' : 'bg-red-500'
+                                student.progress >= 80
+                                  ? 'bg-emerald-500'
+                                  : student.progress >= 60
+                                  ? 'bg-blue-500'
+                                  : student.progress >= 40
+                                  ? 'bg-amber-500'
+                                  : 'bg-red-500'
                               }`}
                             />
                           </div>
                         </div>
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-lg font-bold ${
-                            student.grade >= 90 ? 'text-emerald-600' :
-                            student.grade >= 80 ? 'text-blue-600' :
-                            student.grade >= 70 ? 'text-amber-600' : 'text-red-600'
-                          }`}>
-                            {student.grade}%
-                          </span>
-                        </div>
+                        <span
+                          className={`text-lg font-bold ${
+                            student.grade >= 90
+                              ? 'text-emerald-600'
+                              : student.grade >= 80
+                              ? 'text-blue-600'
+                              : student.grade >= 70
+                              ? 'text-amber-600'
+                              : 'text-red-600'
+                          }`}
+                        >
+                          {student.grade}%
+                        </span>
                       </td>
                       <td className="px-6 py-4">
                         <div className="text-sm space-y-1">
                           <div className="flex items-center gap-2">
                             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                            <span className="text-slate-700">{student.assignments.completed}/{student.assignments.total}</span>
+                            <span className="text-slate-700">
+                              {student.assignments.completed}/{student.assignments.total}
+                            </span>
                           </div>
                           {student.assignments.missing > 0 && (
                             <div className="flex items-center gap-2">
                               <XCircle className="w-4 h-4 text-red-500" />
-                              <span className="text-red-600 font-medium">{student.assignments.missing} missing</span>
+                              <span className="text-red-600 font-medium">
+                                {student.assignments.missing} missing
+                              </span>
                             </div>
                           )}
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
-                          <div className={`w-2 h-2 rounded-full ${
-                            student.attendance.percentage >= 90 ? 'bg-emerald-500' :
-                            student.attendance.percentage >= 75 ? 'bg-amber-500' : 'bg-red-500'
-                          }`} />
+                          <div
+                            className={`w-2 h-2 rounded-full ${
+                              student.attendance.percentage >= 90
+                                ? 'bg-emerald-500'
+                                : student.attendance.percentage >= 75
+                                ? 'bg-amber-500'
+                                : 'bg-red-500'
+                            }`}
+                          />
                           <span className="text-sm font-medium text-slate-700">
                             {student.attendance.percentage}%
                           </span>
@@ -654,8 +706,11 @@ export default function CourseStudentReportDashboard({
                           <div className="w-24 h-2 bg-slate-200 rounded-full overflow-hidden">
                             <div
                               className={`h-full rounded-full ${
-                                student.engagement >= 80 ? 'bg-emerald-500' :
-                                student.engagement >= 60 ? 'bg-blue-500' : 'bg-amber-500'
+                                student.engagement >= 80
+                                  ? 'bg-emerald-500'
+                                  : student.engagement >= 60
+                                  ? 'bg-blue-500'
+                                  : 'bg-amber-500'
                               }`}
                               style={{ width: `${student.engagement}%` }}
                             />
@@ -678,7 +733,7 @@ export default function CourseStudentReportDashboard({
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              // Handle email action
+                              emailStudent(student);
                             }}
                             className="p-2 hover:bg-blue-50 rounded-lg transition-colors group"
                             title="Send Email"
@@ -694,19 +749,29 @@ export default function CourseStudentReportDashboard({
             </table>
           </div>
 
-          {filteredStudents.length === 0 && (
+          {studentsLoading && (
+            <div className="py-8 text-center text-sm text-slate-500">Loading students…</div>
+          )}
+          {error && !studentsLoading && (
+            <div className="py-8 text-center text-sm text-red-600">{error}</div>
+          )}
+          {!studentsLoading && !error && filteredStudents.length === 0 && (
             <div className="text-center py-12">
               <Users className="w-16 h-16 text-slate-300 mx-auto mb-4" />
               <p className="text-slate-500 font-medium">No students found</p>
-              <p className="text-slate-400 text-sm mt-1">Try adjusting your search or filters</p>
+              <p className="text-slate-400 text-sm mt-1">
+                {students.length === 0
+                  ? 'No students are enrolled in this course yet'
+                  : 'Try adjusting your search or filters'}
+              </p>
             </div>
           )}
         </div>
       </div>
 
-      {/* Student Detail Modal - Same as before */}
+      {/* Student Detail Modal */}
       <AnimatePresence>
-        {selectedStudent && selectedCourse && (
+        {selectedStudent && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -726,23 +791,25 @@ export default function CourseStudentReportDashboard({
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-4">
                     <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center text-2xl font-bold">
-                      {selectedStudent.name.split(' ').map(n => n[0]).join('')}
+                      {getInitials(selectedStudent.name)}
                     </div>
                     <div>
                       <h2 className="text-2xl font-bold">{selectedStudent.name}</h2>
                       <p className="text-blue-100 mt-1">{selectedStudent.email}</p>
                       <div className="flex items-center gap-2 mt-2 text-sm bg-white/20 px-3 py-1 rounded-lg w-fit">
                         <BookOpen className="w-4 h-4" />
-                        <span>{selectedCourse.code} - {selectedCourse.title}</span>
+                        <span>
+                          {selectedCourse.code} - {selectedCourse.title}
+                        </span>
                       </div>
                       <div className="flex items-center gap-4 mt-3 text-sm">
                         <span className="flex items-center gap-1">
                           <Calendar className="w-4 h-4" />
-                          Enrolled: {new Date(selectedStudent.enrollmentDate).toLocaleDateString()}
+                          Enrolled: {formatDate(selectedStudent.enrollmentDate)}
                         </span>
                         <span className="flex items-center gap-1">
                           <Clock className="w-4 h-4" />
-                          Last active: {new Date(selectedStudent.lastActive).toLocaleDateString()}
+                          Last active: {formatDate(selectedStudent.lastActive)}
                         </span>
                       </div>
                     </div>
@@ -750,6 +817,7 @@ export default function CourseStudentReportDashboard({
                   <button
                     onClick={() => setSelectedStudent(null)}
                     className="text-white/80 hover:text-white transition-colors"
+                    aria-label="Close"
                   >
                     <XCircle className="w-6 h-6" />
                   </button>
@@ -776,114 +844,78 @@ export default function CourseStudentReportDashboard({
 
                 {/* Detailed Metrics */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Assignments */}
-                  <div className="border border-slate-200 rounded-xl p-6">
-                    <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                      <FileText className="w-5 h-5 text-blue-600" />
-                      Assignments
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Completed</span>
-                        <span className="font-semibold text-emerald-600">{selectedStudent.assignments.completed}/{selectedStudent.assignments.total}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">On Time</span>
-                        <span className="font-semibold text-blue-600">{selectedStudent.assignments.onTime}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Late</span>
-                        <span className="font-semibold text-amber-600">{selectedStudent.assignments.late}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Missing</span>
-                        <span className="font-semibold text-red-600">{selectedStudent.assignments.missing}</span>
-                      </div>
-                    </div>
-                  </div>
+                  <MetricCard title="Assignments" icon={<FileText className="w-5 h-5 text-blue-600" />}>
+                    <MetricRow
+                      label="Completed"
+                      value={`${selectedStudent.assignments.completed}/${selectedStudent.assignments.total}`}
+                      valueClass="text-emerald-600"
+                    />
+                    <MetricRow label="On Time" value={selectedStudent.assignments.onTime} valueClass="text-blue-600" />
+                    <MetricRow label="Late" value={selectedStudent.assignments.late} valueClass="text-amber-600" />
+                    <MetricRow label="Missing" value={selectedStudent.assignments.missing} valueClass="text-red-600" />
+                  </MetricCard>
 
-                  {/* Quizzes */}
-                  <div className="border border-slate-200 rounded-xl p-6">
-                    <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                      <BarChart3 className="w-5 h-5 text-violet-600" />
-                      Quizzes
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Completed</span>
-                        <span className="font-semibold">{selectedStudent.quizzes.completed}/{selectedStudent.quizzes.total}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Average Score</span>
-                        <span className="font-semibold text-violet-600">{selectedStudent.quizzes.averageScore}%</span>
-                      </div>
-                      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mt-2">
-                        <div
-                          className="h-full bg-gradient-to-r from-violet-500 to-violet-600 rounded-full"
-                          style={{ width: `${selectedStudent.quizzes.averageScore}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <MetricCard title="Quizzes" icon={<BarChart3 className="w-5 h-5 text-violet-600" />}>
+                    <MetricRow
+                      label="Completed"
+                      value={`${selectedStudent.quizzes.completed}/${selectedStudent.quizzes.total}`}
+                    />
+                    <MetricRow
+                      label="Average Score"
+                      value={`${selectedStudent.quizzes.averageScore}%`}
+                      valueClass="text-violet-600"
+                    />
+                    <ProgressBar
+                      value={selectedStudent.quizzes.averageScore}
+                      gradient="bg-gradient-to-r from-violet-500 to-violet-600"
+                    />
+                  </MetricCard>
 
-                  {/* Attendance */}
-                  <div className="border border-slate-200 rounded-xl p-6">
-                    <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                      Attendance
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Present</span>
-                        <span className="font-semibold">{selectedStudent.attendance.present}/{selectedStudent.attendance.total}</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Attendance Rate</span>
-                        <span className="font-semibold text-emerald-600">{selectedStudent.attendance.percentage}%</span>
-                      </div>
-                      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden mt-2">
-                        <div
-                          className="h-full bg-gradient-to-r from-emerald-500 to-emerald-600 rounded-full"
-                          style={{ width: `${selectedStudent.attendance.percentage}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
+                  <MetricCard title="Attendance" icon={<CheckCircle2 className="w-5 h-5 text-emerald-600" />}>
+                    <MetricRow
+                      label="Present"
+                      value={`${selectedStudent.attendance.present}/${selectedStudent.attendance.total}`}
+                    />
+                    <MetricRow
+                      label="Attendance Rate"
+                      value={`${selectedStudent.attendance.percentage}%`}
+                      valueClass="text-emerald-600"
+                    />
+                    <ProgressBar
+                      value={selectedStudent.attendance.percentage}
+                      gradient="bg-gradient-to-r from-emerald-500 to-emerald-600"
+                    />
+                  </MetricCard>
 
-                  {/* Engagement */}
-                  <div className="border border-slate-200 rounded-xl p-6">
-                    <h3 className="font-semibold text-slate-900 mb-4 flex items-center gap-2">
-                      <TrendingUp className="w-5 h-5 text-blue-600" />
-                      Engagement
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="flex justify-between items-center">
-                        <span className="text-slate-600">Engagement Score</span>
-                        <span className="font-semibold text-blue-600">{selectedStudent.engagement}%</span>
-                      </div>
-                      <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-blue-500 to-blue-600 rounded-full"
-                          style={{ width: `${selectedStudent.engagement}%` }}
-                        />
-                      </div>
-                      <div className="pt-2">
-                        <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border ${getStatusColor(selectedStudent.status)}`}>
-                          {getStatusIcon(selectedStudent.status)}
-                          {selectedStudent.status.charAt(0).toUpperCase() + selectedStudent.status.slice(1)}
-                        </div>
-                      </div>
+                  <MetricCard title="Engagement" icon={<TrendingUp className="w-5 h-5 text-blue-600" />}>
+                    <MetricRow
+                      label="Engagement Score"
+                      value={`${selectedStudent.engagement}%`}
+                      valueClass="text-blue-600"
+                    />
+                    <ProgressBar
+                      value={selectedStudent.engagement}
+                      gradient="bg-gradient-to-r from-blue-500 to-blue-600"
+                    />
+                    <div className="pt-2">
+                      <StatusBadge status={selectedStudent.status} />
                     </div>
-                  </div>
+                  </MetricCard>
                 </div>
 
                 {/* Actions */}
                 <div className="flex gap-3 pt-4">
-                  <button className="flex-1 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all duration-200 font-medium flex items-center justify-center gap-2">
+                  <button
+                    onClick={() => emailStudent(selectedStudent)}
+                    className="flex-1 px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all duration-200 font-medium flex items-center justify-center gap-2"
+                  >
                     <Mail className="w-5 h-5" />
                     Send Message
                   </button>
-                  <button className="flex-1 px-6 py-3 border-2 border-slate-300 text-slate-700 rounded-xl hover:border-blue-600 hover:text-blue-600 transition-all duration-200 font-medium flex items-center justify-center gap-2">
+                  <button
+                    onClick={() => exportReport([selectedStudent])}
+                    className="flex-1 px-6 py-3 border-2 border-slate-300 text-slate-700 rounded-xl hover:border-blue-600 hover:text-blue-600 transition-all duration-200 font-medium flex items-center justify-center gap-2"
+                  >
                     <Download className="w-5 h-5" />
                     Export Report
                   </button>
@@ -896,4 +928,3 @@ export default function CourseStudentReportDashboard({
     </div>
   );
 }
-

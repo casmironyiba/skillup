@@ -2,8 +2,6 @@
 
 import { IconBadge, PageHeader, Section } from "@/components/Marketing";
 import { Button } from "@/components/ui/button";
-import { db } from "@/lib/firebase-services/firebaseConfig";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import {
   Building2,
   Check,
@@ -17,7 +15,7 @@ import {
   Phone,
   Users,
 } from "lucide-react";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { toast } from "sonner";
 
 // TODO: replace the placeholder contact details below with real ones.
@@ -131,8 +129,11 @@ const categories = [
   { value: "feedback", label: "Feedback" },
 ];
 
+const MAX_MESSAGE = 5000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const inputClass =
-  "h-11 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring";
+  "h-11 w-full rounded-md border bg-background px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[invalid=true]:border-destructive";
 
 const emptyForm = {
   name: "",
@@ -142,55 +143,116 @@ const emptyForm = {
   message: "",
 };
 
+type FormData = typeof emptyForm;
+type Errors = Partial<Record<keyof FormData, string>>;
+
 type FieldProps = {
   id: string;
   label: string;
+  error?: string;
   children: React.ReactNode;
 };
 
-const Field = ({ id, label, children }: FieldProps) => (
+const Field = ({ id, label, error, children }: FieldProps) => (
   <div className="space-y-1.5">
     <label htmlFor={id} className="text-sm font-medium">
       {label}
     </label>
     {children}
+    {error && (
+      <p id={`${id}-error`} className="text-xs text-destructive">
+        {error}
+      </p>
+    )}
   </div>
 );
 
+function validate(data: FormData): Errors {
+  const errors: Errors = {};
+  if (data.name.trim().length < 2) errors.name = "Enter your name";
+  if (!EMAIL_RE.test(data.email.trim())) errors.email = "Enter a valid email address";
+  if (data.subject.trim().length < 3) errors.subject = "Add a short subject";
+  if (data.message.trim().length < 10) errors.message = "Write at least 10 characters so we can help";
+  return errors;
+}
+
 export default function ContactPage() {
-  const [formData, setFormData] = useState(emptyForm);
+  const [formData, setFormData] = useState<FormData>(emptyForm);
+  const [errors, setErrors] = useState<Errors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [formError, setFormError] = useState("");
+  const openedAt = useRef(Date.now()); // lets the server spot bots that submit instantly
+  const honeypot = useRef<HTMLInputElement>(null); // real people never see or fill this
 
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >
   ) => {
-    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    // clear a field's error as soon as the person starts fixing it
+    if (errors[name as keyof FormData]) setErrors((prev) => ({ ...prev, [name]: undefined }));
+    if (formError) setFormError("");
   };
+
+  const fieldProps = (id: keyof FormData) => ({
+    id,
+    name: id,
+    value: formData[id],
+    onChange: handleChange,
+    "aria-invalid": !!errors[id],
+    "aria-describedby": errors[id] ? `${id}-error` : undefined,
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+
+    const found = validate(formData);
+    if (Object.keys(found).length) {
+      setErrors(found);
+      setFormError("Please fix the highlighted fields.");
+      // move focus to the first problem so keyboard and screen-reader users land on it
+      const first = (["name", "email", "subject", "message"] as const).find((k) => found[k]);
+      if (first) document.getElementById(first)?.focus();
+      return;
+    }
+
     setIsSubmitting(true);
+    setFormError("");
 
     try {
-      // Requires a Firestore rule that allows unauthenticated create on this collection
-      await addDoc(collection(db, "contactMessages"), {
-        ...formData,
-        name: formData.name.trim(),
-        email: formData.email.trim(),
-        subject: formData.subject.trim(),
-        message: formData.message.trim(),
-        status: "new",
-        createdAt: serverTimestamp(),
+      const res = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...formData,
+          website: honeypot.current?.value ?? "",
+          elapsed: Date.now() - openedAt.current,
+        }),
       });
+      const body = await res.json().catch(() => ({}));
+
+      if (res.status === 400 && body?.errors) {
+        setErrors(body.errors);
+        setFormError(body.message || "Please fix the highlighted fields.");
+        return;
+      }
+      if (!res.ok) throw new Error(body?.message || "Request failed");
+
       setIsSubmitted(true);
       setFormData(emptyForm);
+      setErrors({});
     } catch (error) {
       console.error("Contact form error:", error);
-      toast.error("We couldn’t send your message. Try again in a moment.");
+      const message =
+        error instanceof Error && error.message !== "Request failed"
+          ? error.message
+          : "We couldn’t send your message. Try again in a moment.";
+      setFormError(message);
+      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -237,7 +299,10 @@ export default function ContactPage() {
       >
         <div className="max-w-2xl rounded-xl border bg-card p-6 sm:p-8">
           {isSubmitted ? (
-            <div className="flex flex-col items-center py-6 text-center">
+            <div
+              role="status"
+              className="flex flex-col items-center py-6 text-center"
+            >
               <div className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10 ring-8 ring-emerald-500/5">
                 <Check className="h-8 w-8 text-emerald-500" aria-hidden="true" />
               </div>
@@ -250,34 +315,56 @@ export default function ContactPage() {
               <Button
                 variant="outline"
                 className="mt-6 h-11"
-                onClick={() => setIsSubmitted(false)}
+                onClick={() => {
+                  setIsSubmitted(false);
+                  openedAt.current = Date.now();
+                }}
               >
                 Send another message
               </Button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} noValidate className="space-y-5">
+              {formError && (
+                <p
+                  role="alert"
+                  className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+                >
+                  {formError}
+                </p>
+              )}
+
+              {/* Spam trap: hidden from people and from assistive tech, bots tend to fill it */}
+              <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                <label htmlFor="website">Leave this field empty</label>
+                <input
+                  id="website"
+                  ref={honeypot}
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  defaultValue=""
+                />
+              </div>
+
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="name" label="Full name">
+                <Field id="name" label="Full name" error={errors.name}>
                   <input
-                    id="name"
-                    name="name"
+                    {...fieldProps("name")}
                     type="text"
-                    value={formData.name}
-                    onChange={handleChange}
                     required
+                    maxLength={80}
                     autoComplete="name"
                     className={inputClass}
                   />
                 </Field>
-                <Field id="email" label="Email address">
+                <Field id="email" label="Email address" error={errors.email}>
                   <input
-                    id="email"
-                    name="email"
+                    {...fieldProps("email")}
                     type="email"
-                    value={formData.email}
-                    onChange={handleChange}
                     required
+                    maxLength={254}
                     autoComplete="email"
                     className={inputClass}
                   />
@@ -285,14 +372,12 @@ export default function ContactPage() {
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
-                <Field id="subject" label="Subject">
+                <Field id="subject" label="Subject" error={errors.subject}>
                   <input
-                    id="subject"
-                    name="subject"
+                    {...fieldProps("subject")}
                     type="text"
-                    value={formData.subject}
-                    onChange={handleChange}
                     required
+                    maxLength={150}
                     className={inputClass}
                   />
                 </Field>
@@ -313,16 +398,17 @@ export default function ContactPage() {
                 </Field>
               </div>
 
-              <Field id="message" label="Message">
+              <Field id="message" label="Message" error={errors.message}>
                 <textarea
-                  id="message"
-                  name="message"
+                  {...fieldProps("message")}
                   rows={6}
-                  value={formData.message}
-                  onChange={handleChange}
                   required
-                  className="w-full resize-none rounded-md border bg-background px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  maxLength={MAX_MESSAGE}
+                  className="w-full resize-none rounded-md border bg-background px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[invalid=true]:border-destructive"
                 />
+                <p className="text-right text-xs text-muted-foreground">
+                  {formData.message.length}/{MAX_MESSAGE}
+                </p>
               </Field>
 
               <Button
@@ -455,3 +541,4 @@ export default function ContactPage() {
     </main>
   );
 }
+

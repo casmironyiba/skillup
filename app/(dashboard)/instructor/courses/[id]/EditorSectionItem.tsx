@@ -28,12 +28,20 @@ const TYPE_TO_FORM: Record<ILearningMaterial['type'], IChapterForm['type']> = {
   quiz: 'Quiz',
   document: 'Text',
   assignment: 'Text',
+  text: 'Text',
+  pdf: 'Text',
+  link: 'Text',
 }
+
 const FORM_TO_TYPE: Record<IChapterForm['type'], ILearningMaterial['type']> = {
   Video: 'video',
   Quiz: 'quiz',
   Text: 'document',
 }
+
+// Durations are stored in seconds but edited in minutes
+const toMinutes = (s?: number) => (s == null ? undefined : Math.round(s / 60))
+const toSeconds = (m?: number) => (m == null ? undefined : m * 60)
 
 const toForm = (m: ILearningMaterial): IChapterForm => ({
   chapterId: m.id,
@@ -41,17 +49,19 @@ const toForm = (m: ILearningMaterial): IChapterForm => ({
   type: TYPE_TO_FORM[m.type],
   content: m.content,
   video: m.type === 'video' ? m.url : undefined,
-  duration: m.duration,
-  preview: m.preview,
+  duration: toMinutes(m.duration),
+  preview: m.preview ?? false,
 })
 
 const fromForm = (form: IChapterForm, original: ILearningMaterial): Partial<ILearningMaterial> => ({
   title: form.title,
-  // keep 'assignment' vs 'document' unless the instructor really changed the kind
+  // keep 'assignment' / 'pdf' / 'link' etc. unless the instructor really changed the kind
   type: TYPE_TO_FORM[original.type] === form.type ? original.type : FORM_TO_TYPE[form.type],
   content: form.content,
   url: typeof form.video === 'string' ? form.video : original.url,
-  duration: form.duration,
+  // only overwrite the stored seconds if the minutes value was actually edited,
+  // so renaming a lesson doesn't round its duration
+  duration: form.duration === toMinutes(original.duration) ? original.duration : toSeconds(form.duration),
   preview: form.preview,
 })
 
@@ -99,7 +109,14 @@ const EditorSectionItem: FC<EditorSectionItemProps> = ({
   const addMaterial = () =>
     patchMaterials((items) => [
       ...items,
-      { id: crypto.randomUUID(), title: '', type: 'document', content: '', order: items.length + 1 },
+      {
+        id: crypto.randomUUID(),
+        title: '',
+        type: 'document',
+        content: '',
+        preview: false,
+        order: items.length + 1,
+      },
     ])
 
   const removeMaterial = (id: string) => {
@@ -251,72 +268,3 @@ const EditorSectionItem: FC<EditorSectionItemProps> = ({
 }
 
 export default EditorSectionItem
-
-// 'use client'
-// import { FC } from 'react'
-// import ChapterItem from './ChapterItem'
-// import { useCourseEditor } from '@/hooks/useCourseEditor'
-// import { Button } from '@/components/ui/button'
-// import { IChapter, ISection } from '@/types/user'
-// // import type { ISection, IChapter } from '@/hooks/useCourseEditor'
-//
-// interface EditorSectionItemProps {
-//   section: ISection
-//   index: number
-// }
-//
-// const EditorSectionItem: FC<EditorSectionItemProps> = ({ section, index }) => {
-//   const {
-//     addChapter,
-//     removeChapter,
-//     moveChapterUp,
-//     moveChapterDown,
-//     updateChapter
-//   } = useCourseEditor()
-//
-//   const handleAddChapter = () => {
-//     addChapter(section.id)
-//   }
-//
-//   const handleChapterChange = (
-//     chapterIndex: number,
-//     updatedChapter: IChapter
-//   ) => {
-//     updateChapter(section.id, chapterIndex, updatedChapter)
-//   }
-//
-//   const handleRemoveChapter = (chapterIndex: number) => {
-//     removeChapter(section.id, chapterIndex)
-//   }
-//
-//   return (
-//     <div className="mb-8">
-//       <div className="mb-4">
-//         <h2 className="text-lg font-semibold mb-2">Section {index + 1}: {section.title}</h2>
-//         {section.description && (
-//           <p className="text-sm text-gray-600 mb-3">{section.description}</p>
-//         )}
-//       </div>
-//       {section.chapters.map((chapter, chapterIndex) => (
-//         <ChapterItem
-//           key={chapter.chapterId}
-//           chapter={chapter}
-//           chapterIndex={chapterIndex}
-//           sectionId={section.sectionId}
-//           moveUp={() => moveChapterUp(section.sectionId, chapterIndex)}
-//           moveDown={() => moveChapterDown(section.sectionId, chapterIndex)}
-//           onChange={(updatedChapter) =>
-//             handleChapterChange(chapterIndex, updatedChapter)
-//           }
-//           onRemove={() => handleRemoveChapter(chapterIndex)}
-//         />
-//       ))}
-//       <Button type="button" onClick={handleAddChapter} className="mt-4">
-//         Add Chapter
-//       </Button>
-//     </div>
-//   )
-// }
-//
-// export default EditorSectionItem
-//

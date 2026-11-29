@@ -1,9 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { sendPasswordResetEmail } from 'firebase/auth'
 import { Mail } from 'lucide-react'
-import { auth } from '@/lib/firebase-services/firebaseConfig'
 import {
   AuthField,
   AuthHeading,
@@ -14,16 +12,14 @@ import {
 } from './Fields'
 import { useCooldown } from './useCoolDown'
 
-function friendlyError(code?: string) {
+function friendlyError(code?: string, fallback?: string) {
   switch (code) {
-    case 'auth/invalid-email':
+    case 'invalid_email':
       return 'Enter a valid email address.'
-    case 'auth/too-many-requests':
+    case 'rate_limited':
       return 'Too many requests. Wait a few minutes and try again.'
-    case 'auth/network-request-failed':
-      return 'Network error. Check your connection and try again.'
     default:
-      return 'Could not send the reset link. Try again.'
+      return fallback || 'Could not send the reset link. Try again.'
   }
 }
 
@@ -34,29 +30,30 @@ export default function ForgotPasswordForm() {
   const [loading, setLoading] = useState(false)
   const [cooldown, setCooldown] = useCooldown()
 
-  const markSent = () => {
-    setSentTo(email)
-    setCooldown(30)
-  }
-
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (cooldown > 0) return
+    if (cooldown > 0 || loading) return
     setError('')
     setLoading(true)
 
     try {
-      await sendPasswordResetEmail(auth, email)
-      markSent()
-    } catch (err: any) {
-      // Treat "no such user" like success so the form can't be used to
-      // discover which emails have accounts.
-      if (err?.code === 'auth/user-not-found') {
-        markSent()
-      } else {
-        console.error(err)
-        setError(friendlyError(err?.code))
+      const res = await fetch('/api/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(friendlyError(body?.code, body?.message))
+        return
       }
+      // The server answers the same way whether or not an account exists,
+      // so this form can't be used to discover which emails have accounts.
+      setSentTo(email.trim())
+      setCooldown(30)
+    } catch (err) {
+      console.error(err)
+      setError('Network error. Check your connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -71,7 +68,7 @@ export default function ForgotPasswordForm() {
 
       {sentTo && (
         <Notice>
-          If an account exists for {sentTo}, a reset link is on its way. Check your spam folder too.
+          If an account exists for {sentTo}, a reset link is on its way. It works once and expires in an hour. Check your spam folder too.
         </Notice>
       )}
       <ErrorAlert message={error} />
@@ -106,3 +103,5 @@ export default function ForgotPasswordForm() {
     </div>
   )
 }
+
+

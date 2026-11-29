@@ -55,8 +55,9 @@ const SectionModal = () => {
       description: data.description,
       learningMaterials: section?.learningMaterials ?? [],
       order: section?.order ?? siblings.length + 1,
-      isCompleted: section?.isCompleted ?? false,
+      isPublished: section?.isPublished ?? false,
       duration: section?.duration ?? 0,
+      preview:section?.preview ?? false
     };
 
     if (selectedSectionIndex === null) {

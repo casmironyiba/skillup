@@ -1,6 +1,6 @@
 import { ICourse, IEnrollment } from "@/types/user"
 import { FC, useState } from "react"
-import { Search, Filter, Download, Mail, MoreVertical, TrendingUp, Clock, CheckCircle, XCircle, User } from "lucide-react"
+import { Search, Download, Mail, MoreVertical, TrendingUp, Clock, CheckCircle, User } from "lucide-react"
 
 interface Prop {
   courses: ICourse[]

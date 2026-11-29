@@ -3,9 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { confirmPasswordReset, verifyPasswordResetCode } from 'firebase/auth'
 import { Loader2, Lock } from 'lucide-react'
-import { auth } from '@/lib/firebase-services/firebaseConfig'
 import {
   AuthHeading,
   BackToSignIn,
@@ -18,24 +16,21 @@ import {
 
 type Status = 'checking' | 'ready' | 'invalid' | 'done'
 
-function friendlyError(code?: string) {
+const MIN_PASSWORD = 8
+
+function friendlyError(code?: string, fallback?: string) {
   switch (code) {
-    case 'auth/weak-password':
-      return 'Choose a stronger password with at least 8 characters.'
-    case 'auth/expired-action-code':
-    case 'auth/invalid-action-code':
-      return 'This reset link has expired or was already used. Request a new one.'
-    case 'auth/network-request-failed':
-      return 'Network error. Check your connection and try again.'
+    case 'weak_password':
+      return `Choose a password with at least ${MIN_PASSWORD} characters.`
     default:
-      return 'Could not update your password. Try again.'
+      return fallback || 'Could not update your password. Try again.'
   }
 }
 
 export default function ResetPassword() {
   const router = useRouter()
   const params = useSearchParams()
-  const oobCode = params.get('oobCode')
+  const token = params.get('token')
 
   const [status, setStatus] = useState<Status>('checking')
   const [accountEmail, setAccountEmail] = useState('')
@@ -46,22 +41,26 @@ export default function ResetPassword() {
 
   // Make sure the link from the email is still valid before showing the form.
   useEffect(() => {
-    if (!oobCode) {
+    if (!token) {
       setStatus('invalid')
       return
     }
-    let cancelled = false
-    verifyPasswordResetCode(auth, oobCode)
-      .then((email) => {
-        if (cancelled) return
-        setAccountEmail(email)
-        setStatus('ready')
+    const controller = new AbortController()
+    fetch(`/api/auth/reset-password?token=${encodeURIComponent(token)}`, { cache: 'no-store', signal: controller.signal })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}))
+        if (res.ok && body?.valid) {
+          setAccountEmail(body.email || '')
+          setStatus('ready')
+        } else {
+          setStatus('invalid')
+        }
       })
-      .catch(() => !cancelled && setStatus('invalid'))
-    return () => {
-      cancelled = true
-    }
-  }, [oobCode])
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setStatus('invalid')
+      })
+    return () => controller.abort()
+  }, [token])
 
   // Send people to sign in shortly after a successful reset.
   useEffect(() => {
@@ -72,9 +71,13 @@ export default function ResetPassword() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!oobCode) return
+    if (!token || loading) return
     setError('')
 
+    if (password.length < MIN_PASSWORD) {
+      setError(friendlyError('weak_password'))
+      return
+    }
     if (password !== confirmPassword) {
       setError('Passwords do not match.')
       return
@@ -82,11 +85,19 @@ export default function ResetPassword() {
 
     setLoading(true)
     try {
-      await confirmPasswordReset(auth, oobCode, password)
-      setStatus('done')
-    } catch (err: any) {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, password }),
+      })
+      const body = await res.json().catch(() => ({}))
+
+      if (res.ok) return setStatus('done')
+      if (body?.code === 'invalid_token') return setStatus('invalid') // expired or used while the page was open
+      setError(friendlyError(body?.code, body?.message))
+    } catch (err) {
       console.error('Password reset failed:', err)
-      setError(friendlyError(err?.code))
+      setError('Network error. Check your connection and try again.')
     } finally {
       setLoading(false)
     }
@@ -106,7 +117,7 @@ export default function ResetPassword() {
       <div className="space-y-5">
         <AuthHeading
           title="This link isn't valid"
-          subtitle="Reset links expire after a while and only work once."
+          subtitle="Reset links expire after an hour and only work once."
         />
         <div className="auth-field" style={stagger(1)}>
           <Link
@@ -151,7 +162,7 @@ export default function ResetPassword() {
           onFocus={() => setError('')}
           placeholder="At least 8 characters"
           autoComplete="new-password"
-          minLength={8}
+          minLength={MIN_PASSWORD}
           required
           autoFocus
         />
@@ -176,3 +187,4 @@ export default function ResetPassword() {
     </div>
   )
 }
+

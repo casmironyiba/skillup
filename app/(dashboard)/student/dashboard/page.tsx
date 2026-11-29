@@ -98,7 +98,7 @@ const StudentDashboard = () => {
     recentActivity,
     isLoading,
     error
-  } = useStudentDashboardData(user?.uid || '')
+  } = useStudentDashboardData(user?.id || '')
 
   if (isLoading) {
     return (

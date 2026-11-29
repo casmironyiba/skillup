@@ -1,293 +1,186 @@
 'use client'
-import { useState } from 'react'
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
-import { db, auth } from '@/lib/firebase-services/firebaseConfig'
-import { useAuth } from '@/context/AuthContext'
-import { useRouter } from 'next/navigation'
 
-// Define the interface for reports
-interface IReports {
-  uid: string
-  email: string | null
-  username: string | null
-  message: string
-  createdAt: any
-  resolved: boolean
-}
+import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { useAuth } from '@/context/AuthContext'
+import { AlertCircle, CheckCircle2, Clock, Loader2, LogOut, ShieldAlert } from 'lucide-react'
+
+const MAX = 2000
+const MIN = 10
+
+// Quick starting points. Picking one fills the box so the person only has to add detail.
+const STARTERS = [
+  'I believe my account was deactivated by mistake.',
+  'I would like to continue my courses and ask for my account to be reactivated.',
+  'I have a billing or payment question related to my account.',
+]
 
 export default function InactivePage() {
   const router = useRouter()
-  const { user, username, userType } = useAuth()
+  const { user, username, userType, signOut } = useAuth()
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
-  
-  const email:any = user?.email
-  console.log(user)
+  const [signingOut, setSigningOut] = useState(false)
+  const [state, setState] = useState<'form' | 'submitted' | 'already'>('form')
+  const [error, setError] = useState('')
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const email: string = user?.email ?? ''
+  const signInPath = userType === 'admin' ? '/signin/admin' : '/signin/email'
+  const trimmed = message.trim()
+  const tooShort = trimmed.length < MIN
+
+  useEffect(() => () => {
+    if (redirectTimer.current) clearTimeout(redirectTimer.current)
+  }, [])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!message.trim()) return alert('Please describe your issue.')
-    if (!user || !user.uid) return alert('User information is missing.')
-    
+    if (loading) return
+    if (tooShort) return setError(`Please write at least ${MIN} characters so we can help.`)
+
     setLoading(true)
-    
-    const userReports: IReports = {
-      uid: user.uid,
-      email,
-      username,
-      message,
-      createdAt: serverTimestamp(),
-      resolved: false
-    }
-    
+    setError('')
     try {
-      await addDoc(collection(db, 'userReports'), userReports)
-      setSubmitted(true)
-      document.cookie = "reported=true; path=/; max-age=300" // valid for 5 minutes
-      
-      setTimeout(() => {
-        if (userType === 'admin') {
-          router.replace('/signin/admin')
-        } else {
-          router.replace('/signin/email')
-        }
-      }, 2000) // Increased delay to let user see the success message
-    } catch (err) {
-      console.error(err)
-      alert('Failed to send report.')
+      // The server works out who you are from your session. Only the message is sent.
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: trimmed, kind: 'reactivation' }),
+      })
+      const body = await res.json().catch(() => ({}))
+
+      if (res.status === 409) return setState('already') // a request is already open
+      if (res.status === 401) throw new Error('Your session has ended. Sign in again to send your request.')
+      if (!res.ok) throw new Error(body?.message || 'We couldn’t send your request. Try again.')
+
+      setState('submitted')
+      document.cookie = 'reported=true; path=/; max-age=300' // valid for 5 minutes, as before
+      redirectTimer.current = setTimeout(() => router.replace(signInPath), 4000)
+    } catch (err: any) {
+      setError(err?.message || 'We couldn’t send your request. Try again.')
     } finally {
       setLoading(false)
     }
   }
 
   const handleSignOut = async () => {
+    if (redirectTimer.current) clearTimeout(redirectTimer.current)
+    setSigningOut(true)
     try {
-      await auth.signOut()
-      router.push('/signin/email')
-    } catch (error) {
-      console.error('Error signing out:', error)
+      await signOut(signInPath)
+    } catch (err) {
+      console.error('Error signing out:', err)
+      setSigningOut(false)
     }
   }
 
   return (
-    <div className="w-full min-h-screen flex items-center justify-center bg-gray-100 px-4">
-      <div className="bg-white shadow-lg rounded-md max-w-xl w-full p-8 space-y-6">
-        <div className="text-center">
-          <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.732-.833-2.5 0L4.268 18.5c-.77.833.192 2.5 1.732 2.5z" />
-            </svg>
-          </div>
-          <h2 className="text-2xl font-bold text-red-600 mb-2">
-            Account Deactivated
-          </h2>
-          <p className="text-gray-600">
-            Your account has been temporarily deactivated. Please contact the admin to reactivate your account by submitting a request below.
+    <main className="flex min-h-screen w-full items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
+      <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+        <div className="flex flex-col items-center text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 text-amber-600 ring-8 ring-amber-50/50 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/5">
+            <ShieldAlert aria-hidden className="h-7 w-7" />
+          </span>
+          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-slate-900 dark:text-white">Your account is deactivated</h1>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+            You can’t use the platform right now. Send a request below and our team will review it and reply by email.
           </p>
         </div>
 
-        {submitted ? (
-          <div className="text-center space-y-4">
-            <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto">
-              <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-              </svg>
+        {state === 'submitted' && (
+          <div role="status" className="mt-8 space-y-5 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-400">
+              <CheckCircle2 aria-hidden className="h-7 w-7" />
+            </span>
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Request sent</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">We’ve got it. Someone will review your request and email you at <b className="break-all">{email}</b>.</p>
             </div>
-            <div className="text-green-600 font-semibold">
-              Request Submitted Successfully!
+            <ul className="mx-auto max-w-sm space-y-2 rounded-xl bg-slate-50 p-4 text-left text-sm text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+              <li className="flex gap-2"><Clock aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /> Most requests are reviewed within 1–2 working days.</li>
+              <li className="flex gap-2"><CheckCircle2 aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" /> Once reactivated, sign in as usual. You don’t need to send another request.</li>
+            </ul>
+            <button onClick={handleSignOut} disabled={signingOut} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+              {signingOut ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <LogOut aria-hidden className="h-4 w-4" />} Sign out now
+            </button>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Taking you back to sign in in a few seconds.</p>
+          </div>
+        )}
+
+        {state === 'already' && (
+          <div role="status" className="mt-8 space-y-5 text-center">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400">
+              <Clock aria-hidden className="h-7 w-7" />
+            </span>
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Your request is already with us</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">You don’t need to send another one. We’ll email <b className="break-all">{email}</b> as soon as it’s reviewed.</p>
             </div>
-            <p className="text-gray-600 text-sm">
-              We have received your reactivation request. Our admin team will review it and get back to you shortly.
-            </p>
-            <button
-              onClick={handleSignOut}
-              className="mt-4 px-4 py-2 text-blue-600 border border-blue-600 rounded hover:bg-blue-50 transition-colors"
-            >
-              Sign Out
+            <button onClick={handleSignOut} disabled={signingOut} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+              {signingOut ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <LogOut aria-hidden className="h-4 w-4" />} Sign out
             </button>
           </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
+        )}
+
+        {state === 'form' && (
+          <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
+            <dl className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-800/60 sm:grid-cols-2">
+              <div className="min-w-0">
+                <dt className="text-slate-500 dark:text-slate-400">Username</dt>
+                <dd className="truncate font-medium text-slate-900 dark:text-slate-100">{username || '—'}</dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-slate-500 dark:text-slate-400">Email</dt>
+                <dd className="truncate font-medium text-slate-900 dark:text-slate-100">{email || '—'}</dd>
+              </div>
+            </dl>
+
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Username
+              <label htmlFor="reason" className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300">
+                Why should we reactivate your account? <span className="text-rose-500">*</span>
               </label>
-              <input
-                type="text"
-                className="w-full border border-gray-300 rounded-md px-3 py-2 bg-gray-50"
-                defaultValue={username ?? 'N/A'}
-                readOnly
-                required
-              />
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Email
-              </label>
-              <input
-                type="email"
-                className="w-full border border-gray-300 rounded-md px-3 py-2 bg-gray-50"
-                defaultValue={email ?? 'N/A'}
-                readOnly
-                required
-              />
-            </div>
-            
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Reason for Reactivation Request <span className="text-red-500">*</span>
-              </label>
+              <div className="mb-2 flex flex-wrap gap-2">
+                {STARTERS.map((s) => (
+                  <button key={s} type="button" onClick={() => { setMessage((m) => (m.trim() ? m : s)); setError('') }} className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">
+                    {s.length > 44 ? `${s.slice(0, 44)}…` : s}
+                  </button>
+                ))}
+              </div>
               <textarea
-                rows={4}
-                className="w-full border border-gray-300 rounded-md px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                placeholder="Please explain why you would like your account to be reactivated..."
+                id="reason"
+                rows={5}
+                maxLength={MAX}
                 value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                required
+                onChange={(e) => { setMessage(e.target.value); if (error) setError('') }}
+                aria-invalid={!!error}
+                aria-describedby={error ? 'reason-error' : 'reason-count'}
+                placeholder="Tell us what happened and why you’d like to come back."
+                className="w-full resize-none rounded-lg border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 aria-[invalid=true]:border-rose-400 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
               />
+              <div className="mt-1.5 flex items-start justify-between gap-3 text-xs">
+                {error ? (
+                  <p id="reason-error" role="alert" className="flex items-start gap-1.5 text-rose-600 dark:text-rose-400"><AlertCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</p>
+                ) : (
+                  <span />
+                )}
+                <span id="reason-count" className="ml-auto shrink-0 tabular-nums text-slate-400">{message.length}/{MAX}</span>
+              </div>
             </div>
-            
-            <div className="flex space-x-3">
-              <button
-                type="submit"
-                disabled={loading || !message.trim()}
-                className="flex-1 bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {loading ? 'Submitting...' : 'Submit Request'}
+
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <button type="submit" disabled={loading || tooShort} className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
+                {loading && <Loader2 aria-hidden className="h-4 w-4 animate-spin" />}
+                {loading ? 'Sending…' : 'Send request'}
               </button>
-              
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="px-4 py-2 text-gray-600 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
-              >
-                Sign Out
+              <button type="button" onClick={handleSignOut} disabled={signingOut || loading} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 px-5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+                {signingOut ? <Loader2 aria-hidden className="h-4 w-4 animate-spin" /> : <LogOut aria-hidden className="h-4 w-4" />} Sign out
               </button>
             </div>
           </form>
         )}
       </div>
-    </div>
+    </main>
   )
 }
 
-// 'use client'
-//
-// import { useState } from 'react'
-// import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
-// import { db } from '@/lib/firebaseConfig'
-// import { useAuth } from '@/context/AuthContext'
-// import { useRouter } from 'next/navigation'
-//
-// export default function InactivePage() {
-//
-//   const router = useRouter();
-//   const { user, username, userType } = useAuth()
-//   // const [email, setEmail] = useState(user?.email || '')
-//   // const [username, setUsername] = useState(user?.displayName || '')
-//   const [message, setMessage] = useState('')
-//   const [loading, setLoading] = useState(false)
-//   const [submitted, setSubmitted] = useState(false)
-//
-//   const email = user?.email;
-//   console.log(user)
-//   const handleSubmit = async (e: React.FormEvent) => {
-//     e.preventDefault()
-//
-//     if (!message.trim()) return alert('Please describe your issue.')
-//     if (!user || !user.uid) return alert('User information is missing.')
-//
-//     setLoading(true)
-//
-//     const userReports: IReports = {
-//       uid: user.uid,
-//       email,
-//       username,
-//       message,
-//       createdAt: serverTimestamp(),
-//       resolved: false
-//     }
-//     try {
-//       await addDoc(collection(db, 'userReports'), userReports)
-//
-//       setSubmitted(true)
-//       document.cookie = "reported=true; path=/; max-age=300"; // valid for 5 minute
-//       setTimeout(() => {
-//         if (userType === 'admin') {
-//           router.replace('/signin/admin')
-//         } else {
-//           router.replace('/signin/email')
-//         }
-//       }, 500)
-//     } catch (err) {
-//       console.error(err)
-//       alert('Failed to send report.')
-//     } finally {
-//       setLoading(false)
-//     }
-//   }
-//   return (
-//     <div className="w-full min-h-screen flex items-center justify-center bg-gray-100 px-4">
-//       <div className="bg-white shadow-lg rounded-md max-w-xl w-full p-8 space-y-6">
-//         <h2 className="text-2xl font-bold text-center text-red-600">
-//           Your account has been deactivated
-//         </h2>
-//         <p className="text-center text-gray-600">
-//           Kindly contact the admin to activate your account by submitting a request below.
-//         </p>
-//
-//         {submitted ? (
-//           <div className="text-green-600 font-semibold text-center">
-//             ✅ Report submitted. We’ll get back to you shortly.
-//           </div>
-//         ) : (
-//           <form onSubmit={handleSubmit} className="space-y-4">
-//             <div>
-//               <label className="block text-sm font-medium">Username</label>
-//               <input
-//                 type="text"
-//                 className="w-full border rounded px-3 py-2"
-//                 defaultValue={username ?? ''}
-//                 readOnly
-//                 required
-//               />
-//             </div>
-//
-//             <div>
-//               <label className="block text-sm font-medium">Email</label>
-//               <input
-//                 type="email"
-//                 className="w-full border rounded px-3 py-2"
-//                 defaultValue={email ?? ''}
-//                 readOnly
-//                 required
-//               />
-//             </div>
-//
-//             <div>
-//               <label className="block text-sm font-medium">Report</label>
-//               <textarea
-//                 rows={4}
-//                 className="w-full border rounded px-3 py-2"
-//                 placeholder="Describe the issue with your account..."
-//                 value={message}
-//                 onChange={(e) => setMessage(e.target.value)}
-//                 required
-//               />
-//             </div>
-//
-//             <button
-//               type="submit"
-//               disabled={loading}
-//               className="w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700 disabled:opacity-50"
-//             >
-//               {loading ? 'Submitting...' : 'Submit Request'}
-//             </button>
-//           </form>
-//         )}
-//       </div>
-//     </div>
-//   )
-// }
