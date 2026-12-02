@@ -1,5 +1,6 @@
 import { ITransaction } from "@/types/user";
 import { BookOpen, Download, RefreshCw, XCircle } from "lucide-react";
+import { JSX } from "react";
 
 interface Props {
   selectedTransaction: ITransaction | null;
