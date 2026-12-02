@@ -39,7 +39,7 @@ function useGetCoursesQuery(input?: string | ListOpts) {
 // Current instructor's courses (all statuses, so drafts show up)
 function useGetInstructorCoursesQuery(category?: string) {
   const { user } = useAuth()
-  const instructorId = user?.uid as string | undefined // adjust to your user shape
+  const instructorId = user?.id as string | undefined // adjust to your user shape
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['courses', category ?? 'all', instructorId ?? 'none', 'any'],
@@ -54,7 +54,7 @@ function useGetInstructorCoursesQuery(category?: string) {
 // Firestore's onSnapshot has no direct MongoDB equivalent, so this polls instead.
 function useGetInstructorCoursesQueryRealtime(category?: string, intervalMs = 15_000) {
   const { user } = useAuth()
-  const instructorId = user?.uid as string | undefined
+  const instructorId = user?.id as string | undefined
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['courses', category ?? 'all', instructorId ?? 'none', 'any'],

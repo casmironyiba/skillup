@@ -81,7 +81,7 @@ export default function SignIn() {
       }
 
       const user = data.user as IUser
-      const userType = user.publicMetadata?.userType
+      const userType = user?.userType
 
       // Put the user into AuthContext (also sets the cookies your middleware reads)
       updateUser(user)

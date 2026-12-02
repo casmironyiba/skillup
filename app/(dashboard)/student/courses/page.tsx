@@ -21,7 +21,7 @@ const lastActivity = (c: EnrolledCourse) => (c.lastActivityAt ? Date.parse(c.las
 const Courses = () => {
   const router = useRouter()
   const { courses, stats, isLoading, error, unauthorized, refetch } = useMyCourses()
-
+console.log(courses)
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')

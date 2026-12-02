@@ -1,4 +1,5 @@
 import { PublicMetadata } from "./IBaseUser"
+import { IBaseUser, IInstructorMetrics } from "./user"
 
 export interface IInstructorUser extends IBaseUser {
   publicMetadata: PublicMetadata & { userType: 'instructor' }

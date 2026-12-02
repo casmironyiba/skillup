@@ -61,6 +61,7 @@ export function useStudentDashboardData(studentId: string) {
   const [dashLoading, setDashLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  console.log(courses)
   useEffect(() => {
     if (!studentId) return
     const controller = new AbortController()

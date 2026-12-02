@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/select";
 import { courseCategories } from "@/lib/utils";
 
-const Toolbar = ({ onSearch, onCategoryChange }: ToolbarProps) => {
+const Toolbar = ({ onSearch, onCategoryChange }: IToolbarProps) => {
   const [searchTerm, setSearchTerm] = useState("");
 
   const handleSearch = (value: string) => {

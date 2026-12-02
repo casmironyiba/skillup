@@ -1,5 +1,6 @@
 import { Timestamp } from "@google-cloud/firestore"
 import { PublicMetadata } from "./IBaseUser"
+import { IBaseUser } from "./user"
 
 export interface IAdminUser extends IBaseUser {
   publicMetadata: PublicMetadata & { userType: 'admin' }

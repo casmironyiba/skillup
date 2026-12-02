@@ -10,13 +10,14 @@ import Image from "next/image";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { Pencil, Trash2 } from "lucide-react";
+import { IInstructorCourseCardProps } from "@/types/user";
 
 const TeacherCourseCard = ({
   course,
   onEdit,
   onDelete,
   isOwner,
-}: TeacherCourseCardProps) => {
+}: IInstructorCourseCardProps) => {
   return (
     <Card className="course-card-teacher group">
       <CardHeader className="course-card-teacher__header">
@@ -53,12 +54,12 @@ const TeacherCourseCard = ({
               {course.status}
             </span>
           </p>
-          {course.enrollments && (
+          {course.enrolledStudents && (
             <p className="ml-1 mt-1 inline-block text-secondary bg-secondary/10 text-sm font-normal">
               <span className="font-bold text-white-100">
-                {course.enrollments.length}
+                {course.enrollmentCount}
               </span>{" "}
-              Student{course.enrollments.length > 1 ? "s" : ""} Enrolled
+              Student{course.enrollmentCount > 1 ? "s" : ""} Enrolled
             </p>
           )}
         </div>

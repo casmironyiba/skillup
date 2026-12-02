@@ -29,8 +29,8 @@ export default function UserMenu() {
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
-  const displayName = capitalize(user?.displayName) || capitalize(username) || capitalize(name) || 'Account'
-  const initial = getInitial(user?.displayName || name || username)
+  const displayName = capitalize(user?.name) || capitalize(username) || capitalize(name) || 'Account'
+  const initial = getInitial(user?.name || name || username)
   const photoURL = (user as { photoURL?: string | null } | null)?.photoURL
   const role = String(userType ?? '')
   const links = ROLE_LINKS[role] ?? {}

@@ -36,6 +36,7 @@ const Search = () => {
   const searchParams = useSearchParams()
   const id = searchParams.get('id')
   const { courses, isLoading, error, refetch } = useGetCoursesQuery()
+  console.log(courses.map((c) =>c))
 
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
 
@@ -52,7 +53,7 @@ const Search = () => {
     return () => clearTimeout(t)
   }, [query, searchParams, router])
 
-  const approved = useMemo(() => (courses ?? []).filter((c) => c.status === 'Approved'), [courses])
+  const approved = useMemo(() => (courses ?? []).filter((c) => c.status === 'Published'), [courses])
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase()

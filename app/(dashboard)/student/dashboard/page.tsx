@@ -32,6 +32,7 @@ import { useStudentDashboardData } from '@/hooks/useStudent'
 import { useRouter } from 'next/navigation'
 import { ICourse } from '@/types/user'
 import CourseProgress from './CourseProgress'
+import Link from 'next/link'
 
 const AchievementBadge = ({ achievement }: { achievement: any }) => (
   <div className="bg-white rounded-xl p-4 shadow-sm border border-gray-100 hover:shadow-md transition-shadow">
@@ -69,6 +70,7 @@ const StudentDashboard = () => {
   const [activeTab, setActiveTab] = useState('overview')
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
+  // console.log(router)
   const handleGoToCourse = (course: ICourse) => {
     if (
       course.chapters &&
@@ -357,9 +359,9 @@ const StudentDashboard = () => {
                 <BookOpen size={48} className="text-gray-400 mx-auto mb-4" />
                 <h3 className="text-lg font-semibold text-gray-900 mb-2">No courses yet</h3>
                 <p className="text-gray-600 mb-4">Start learning by enrolling in your first course</p>
-                <button className="bg-blue-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">
+                <Link href='/search' className="bg-blue-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-700 transition-colors">
                   Browse Courses
-                </button>
+                </Link>
               </div>
             )}
           </div>

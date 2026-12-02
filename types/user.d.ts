@@ -283,11 +283,13 @@ export interface IChapterProgress {
   chapterId: string
   completed: boolean
   progress: number // 0-100
-  timeSpent?: number // minutes
+  sections?: ISectionProgress[]   // add this line
+  timeSpent?: number
   lastAccessed?: string
   completedAt?: string
   quiz_scores?: Record<string, number>
 }
+
 
 export interface IUserProgress {
   chapters: IChapterProgress[]

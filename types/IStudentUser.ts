@@ -1,5 +1,7 @@
-interface IStudentUser extends IBaseUser {
-  publicMetadata: PublicMetadata & { userType: 'student' }
+import {IBaseUser, ISubscription, IUserProgress} from "./user"
+
+export default interface IStudentUser extends IBaseUser {
+  // userType: { userType: 'student' }
   coursesEnrolled?: string[]
   courseProgress?: Record<string, IUserProgress> // courseId -> progress
   subscriptions?: ISubscription[]

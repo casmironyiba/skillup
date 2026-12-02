@@ -13,20 +13,20 @@ interface AuthContextType {
   userType: string | null
   createdAt: string | null
   lastLoggedIn: string | null
-  publicMetadata: any | null
+  // publicMetadata: any | null
   loading: boolean
   photoURL: string | null
   name: string | null
   phone: string | null
-  country: string | null
-  cityState: string | null
-  postalCode: string | null
-  bio: string | null
+  // country: string | null
+  // cityState: string | null
+  // postalCode: string | null
+  // bio: string | null
   setPhone: React.Dispatch<React.SetStateAction<string | null>>
-  setPostalCode: React.Dispatch<React.SetStateAction<string | null>>
-  setBio: React.Dispatch<React.SetStateAction<string | null>>
-  setCityState: React.Dispatch<React.SetStateAction<string | null>>
-  setCountry: React.Dispatch<React.SetStateAction<string | null>>
+  // setPostalCode: React.Dispatch<React.SetStateAction<string | null>>
+  // setBio: React.Dispatch<React.SetStateAction<string | null>>
+  // setCityState: React.Dispatch<React.SetStateAction<string | null>>
+  // setCountry: React.Dispatch<React.SetStateAction<string | null>>
   setPhotoURL: React.Dispatch<React.SetStateAction<string | null>>
   setUserType: React.Dispatch<React.SetStateAction<string | null>>
   setName: React.Dispatch<React.SetStateAction<string | null>>
@@ -72,11 +72,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [lastLoggedIn, setLastLoggedIn] = useState<string | null>(null)
   const [phone, setPhone] = useState<string | null>(null)
   const [name, setName] = useState<string | null>(null)
-  const [bio, setBio] = useState<string | null>(null)
+  // const [bio, setBio] = useState<string | null>(null)
   const [username, setUsername] = useState<string | null>(null)
-  const [country, setCountry] = useState<string | null>(null)
-  const [postalCode, setPostalCode] = useState<string | null>(null)
-  const [cityState, setCityState] = useState<string | null>(null)
+  // const [country, setCountry] = useState<string | null>(null)
+  // const [postalCode, setPostalCode] = useState<string | null>(null)
+  // const [cityState, setCityState] = useState<string | null>(null)
   const [isVerified, setIsVerified] = useState(false)
   const [isActive, setIsActive] = useState(true)
   const [loading, setLoading] = useState(true)
@@ -90,36 +90,36 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setUserType(null)
     setPhotoURL(null)
     setName(null)
-    setBio(null)
+    // setBio(null)
     setCreatedAt(null)
     setLastLoggedIn(null)
     setPhone(null)
     setUsername(null)
-    setCountry(null)
-    setCityState(null)
-    setPostalCode(null)
+    // setCountry(null)
+    // setCityState(null)
+    // setPostalCode(null)
     setIsVerified(false)
     setIsActive(true)
     COOKIES.forEach(clearCookie)
   }, [])
 
   const applyUser = useCallback((u: IUser) => {
-    const type = u?.publicMetadata?.userType || null
+    const type = u?.userType || null
     const active = type === 'admin' ? true : u?.isActive === true // admins are never locked out
     const verified = u?.isEmailVerified === true
 
     setUserData(u)
     setUserType(type)
-    setBio(u?.publicMetadata?.bio || u?.unsafeMetadata?.bio || null)
+    // setBio(u?.publicMetadata?.bio || u?.unsafeMetadata?.bio || null)
     setCreatedAt(u?.createdAt || null)
     setLastLoggedIn(u?.lastLoggedIn || null)
-    setPhone(u?.publicMetadata?.phone || null)
+    setPhone(u?.phone || null)
     setPhotoURL(u?.photoURL || null)
-    setName(u?.name || u?.displayName || null)
+    setName(u?.name || null)
     setUsername(u?.username || null)
-    setCountry(u?.publicMetadata?.country || null)
-    setCityState(u?.publicMetadata?.cityState || null)
-    setPostalCode(u?.publicMetadata?.postalCode || null)
+    // setCountry(u?.publicMetadata?.country || null)
+    // setCityState(u?.publicMetadata?.cityState || null)
+    // setPostalCode(u?.publicMetadata?.postalCode || null)
     setIsVerified(verified)
     setIsActive(active)
 
@@ -280,20 +280,20 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         userType,
         createdAt,
         lastLoggedIn,
-        publicMetadata: userData?.publicMetadata ?? null,
+        // publicMetadata: userData?.publicMetadata ?? null,
         loading,
         photoURL,
         name,
         phone,
-        country,
-        cityState,
-        postalCode,
-        bio,
+        // country,
+        // cityState,
+        // postalCode,
+        // bio,
         setPhone,
-        setPostalCode,
-        setBio,
-        setCityState,
-        setCountry,
+        // setPostalCode,
+        // setBio,
+        // setCityState,
+        // setCountry,
         setPhotoURL,
         setUserType,
         setName,

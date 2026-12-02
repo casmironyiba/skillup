@@ -21,7 +21,7 @@ const AdminGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   if (loading) return <p>Loading...</p>;
 
-  if (!isAdmin) return null; // Optionally render nothing while redirecting
+  // if (!isAdmin) return null; // Optionally render nothing while redirecting
 
   return <>{children}</>;
 };

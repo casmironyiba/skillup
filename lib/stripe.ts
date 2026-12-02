@@ -12,7 +12,7 @@ export function getStripe(): Stripe {
     const key = process.env.STRIPE_SECRET_KEY
     if (!key) throw new Error('STRIPE_SECRET_KEY is not set')
     client = new Stripe(key, {
-      apiVersion: '2025-07-30.basil',
+      // apiVersion: '2025-07-30.basil',
       maxNetworkRetries: 2, // retries transient network errors, which matters on a flaky connection
       timeout: 20_000,
     })

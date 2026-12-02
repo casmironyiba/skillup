@@ -15,24 +15,25 @@ export async function GET() {
     await connectDB()
 
     const progressDocs = await CourseProgress.find({ userId }).lean<any[]>()
-    if (progressDocs.length === 0) return NextResponse.json({ courses: [] })
+    const progressByCourse = new Map(progressDocs.map((p) => [String(p.courseId), p]))
 
+    // Enrolled via the course, OR has progress (covers older records)
     const courses = await Course.find({
-      _id: { $in: progressDocs.map((p) => p.courseId) },
+      $or: [
+        { enrolledStudents: userId },
+        { _id: { $in: progressDocs.map((p) => p.courseId) } },
+      ],
     }).lean<any[]>()
-    const byId = new Map(courses.map((c) => [String(c._id), c]))
 
-    const result = progressDocs
-      .map((p) => {
-        const course = byId.get(String(p.courseId))
-        if (!course) return null // course was deleted
+    const result = courses
+      .map((course) => {
+        const p = progressByCourse.get(String(course._id)) ?? {}
 
         let currentChapter: any = null
         let currentSection: any = null
         let currentVideo: any = null
 
         if (p.currentSection) {
-          // Nested structure: chapters > sections
           for (const chapter of course.chapters ?? []) {
             const section = (chapter.sections ?? []).find(
               (s: any) => sid(s) === String(p.currentSection)
@@ -44,8 +45,6 @@ export async function GET() {
               break
             }
           }
-
-          // Flat structure: sections at the top level
           if (!currentSection) {
             currentSection =
               (course.sections ?? []).find((s: any) => sid(s) === String(p.currentSection)) ?? null
@@ -74,7 +73,6 @@ export async function GET() {
           },
         }
       })
-      .filter(Boolean)
       .sort(
         (a: any, b: any) =>
           new Date(b.progressData.lastWatchedAt ?? 0).getTime() -
@@ -87,3 +85,5 @@ export async function GET() {
     return NextResponse.json({ error: 'Failed to load courses' }, { status: 500 })
   }
 }
+
+

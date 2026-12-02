@@ -17,6 +17,8 @@ export async function GET() {
 
     await connectDB()
 
+    const raw = await Course.collection.find({}, { projection: { title: 1, enrolledStudents: 1 } }).limit(5).toArray()
+console.log('session user:', uidStr, JSON.stringify(raw, null, 2))
     // aggregate() does not cast ids, so match both string and ObjectId storage
     const courses = await Course.aggregate([
       { $match: { 'enrolledStudents.userId': { $in: [uidStr, new mongoose.Types.ObjectId(uidStr)] } } },

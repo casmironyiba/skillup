@@ -1,250 +1,200 @@
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
-import { BaseQueryApi, FetchArgs } from "@reduxjs/toolkit/query";
-import { User } from "@clerk/nextjs/server";
-import { Clerk } from "@clerk/clerk-js";
-import { toast } from "sonner";
+import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react'
+import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query'
+import { toast } from 'sonner'
+import type { IChapterProgress, ICourse, ITransaction, IUserProgress } from '@/types/user'
+import type { SettingsValues } from '@/lib/validations/settings'
 
-const customBaseQuery = async (
-  args: string | FetchArgs,
-  api: BaseQueryApi,
-  extraOptions: any
+/* -------------------------------------------------------------------------- */
+/*  Base query                                                                */
+/*                                                                            */
+/*  The app's own API routes live under /api and identify the user from the   */
+/*  session cookie, which the browser sends by itself. There is no token and  */
+/*  no Authorization header, and no id of the signed-in user is sent: the     */
+/*  server reads it from the session.                                         */
+/* -------------------------------------------------------------------------- */
+
+const rawBaseQuery = fetchBaseQuery({ baseUrl: '/api' }) // created once, not on every request
+
+const baseQueryWithToasts: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
+  args,
+  api,
+  extraOptions
 ) => {
-  const baseQuery = fetchBaseQuery({
-    baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
-    prepareHeaders: async (headers) => {
-      const token = await window.Clerk?.session?.getToken();
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
-      return headers;
-    },
-  });
+  const result = await rawBaseQuery(args, api, extraOptions)
 
-  try {
-    const result: any = await baseQuery(args, api, extraOptions);
+  if (result.error) {
+    const body = result.error.data as { message?: string; error?: string } | undefined
+    const status = result.error.status
 
-    if (result.error) {
-      const errorData = result.error.data;
-      const errorMessage =
-        errorData?.message ||
-        result.error.status.toString() ||
-        "An error occurred";
-      toast.error(`Error: ${errorMessage}`);
+    // 401 is handled by the auth guard (it redirects to sign-in), so it doesn't need a toast
+    if (status !== 401) {
+      toast.error(
+        body?.message ||
+          body?.error ||
+          (typeof status === 'number' ? `Request failed (${status})` : 'Network error. Please try again.')
+      )
     }
-
-    const isMutationRequest =
-      (args as FetchArgs).method && (args as FetchArgs).method !== "GET";
-
-    if (isMutationRequest) {
-      const successMessage = result.data?.message;
-      if (successMessage) toast.success(successMessage);
-    }
-
-    if (result.data) {
-      result.data = result.data.data;
-    } else if (
-      result.error?.status === 204 ||
-      result.meta?.response?.status === 24
-    ) {
-      return { data: null };
-    }
-
-    return result;
-  } catch (error: unknown) {
-    const errorMessage =
-      error instanceof Error ? error.message : "Unknown error";
-
-    return { error: { status: "FETCH_ERROR", error: errorMessage } };
+  } else {
+    const method = typeof args === 'string' ? 'GET' : args.method ?? 'GET'
+    const message = (result.data as { message?: string } | null | undefined)?.message
+    if (method !== 'GET' && message) toast.success(message)
   }
-};
+
+  return result
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Types                                                                     */
+/* -------------------------------------------------------------------------- */
+
+// The fields an instructor may change (the API validates them again on the server)
+export type CourseUpdate = Partial<
+  Pick<ICourse, 'title' | 'description' | 'category' | 'level' | 'price' | 'image' | 'videoUrl' | 'chapters'>
+>
+
+export type NewCourse = CourseUpdate & { title: string }
+
+/* -------------------------------------------------------------------------- */
+/*  API                                                                       */
+/*                                                                            */
+/*  Routes marked ASSUMED are not in the code I have seen: check the path and */
+/*  the response key against your route files.                                */
+/* -------------------------------------------------------------------------- */
 
 export const api = createApi({
-  baseQuery: customBaseQuery,
-  reducerPath: "api",
-  tagTypes: ["Courses", "Users", "UserCourseProgress"],
+  baseQuery: baseQueryWithToasts,
+  reducerPath: 'api',
+  tagTypes: ['Courses', 'EnrolledCourses', 'Settings', 'Transactions', 'UserCourseProgress'],
   endpoints: (build) => ({
-    /* 
-    ===============
-    USER CLERK
-    =============== 
-    */
-    updateUser: build.mutation<User, Partial<User> & { userId: string }>({
-      query: ({ userId, ...updatedUser }) => ({
-        url: `users/clerk/${userId}`,
-        method: "PUT",
-        body: updatedUser,
-      }),
-      invalidatesTags: ["Users"],
+    /* ------------------------------ settings ------------------------------ */
+    getSettings: build.query<Partial<SettingsValues>, void>({
+      query: () => 'settings',
+      transformResponse: (res: { settings?: Partial<SettingsValues> }) => res.settings ?? {},
+      providesTags: ['Settings'],
     }),
 
-    /* 
-    ===============
-    COURSES
-    =============== 
-    */
-    getCourses: build.query<Course[], { category?: string }>({
-      query: ({ category }) => ({
-        url: "courses",
-        params: { category },
-      }),
-      providesTags: ["Courses"],
+    updateSettings: build.mutation<{ ok: boolean }, SettingsValues>({
+      query: (body) => ({ url: 'settings', method: 'PATCH', body }),
+      invalidatesTags: ['Settings'],
     }),
 
-    getCourse: build.query<Course, string>({
-      query: (id) => `courses/${id}`,
-      providesTags: (result, error, id) => [{ type: "Courses", id }],
-    }),
-
-    createCourse: build.mutation<
-      Course,
-      { teacherId: string; teacherName: string }
-    >({
-      query: (body) => ({
-        url: `courses`,
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Courses"],
-    }),
-
-    updateCourse: build.mutation<
-      Course,
-      { courseId: string; formData: FormData }
-    >({
-      query: ({ courseId, formData }) => ({
-        url: `courses/${courseId}`,
-        method: "PUT",
-        body: formData,
-      }),
-      invalidatesTags: (result, error, { courseId }) => [
-        { type: "Courses", id: courseId },
+    /* ------------------------------- courses ------------------------------- */
+    // ASSUMED: GET /api/courses?category= -> { courses }
+    getCourses: build.query<ICourse[], { category?: string } | void>({
+      query: (arg) => ({ url: 'courses', params: arg ? { category: arg.category } : undefined }),
+      transformResponse: (res: { courses: ICourse[] }) => res.courses,
+      providesTags: (courses) => [
+        { type: 'Courses', id: 'LIST' },
+        ...(courses ?? []).map((c) => ({ type: 'Courses' as const, id: c.id })),
       ],
     }),
 
-    deleteCourse: build.mutation<{ message: string }, string>({
-      query: (courseId) => ({
-        url: `courses/${courseId}`,
-        method: "DELETE",
+    // ASSUMED: GET /api/courses/:id -> { course }
+    getCourse: build.query<ICourse, string>({
+      query: (id) => `courses/${id}`,
+      transformResponse: (res: { course: ICourse }) => res.course,
+      providesTags: (_result, _error, id) => [{ type: 'Courses', id }],
+    }),
+
+    // ASSUMED: POST /api/instructor/courses -> { course }. The instructor comes from the session.
+    createCourse: build.mutation<ICourse, NewCourse>({
+      query: (body) => ({ url: 'instructor/courses', method: 'POST', body }),
+      transformResponse: (res: { course: ICourse }) => res.course,
+      invalidatesTags: [{ type: 'Courses', id: 'LIST' }],
+    }),
+
+    // PATCH /api/instructor/courses/:id -> { course }  (the route EditCourse already uses)
+    updateCourse: build.mutation<ICourse, { courseId: string; updates: CourseUpdate }>({
+      query: ({ courseId, updates }) => ({
+        url: `instructor/courses/${courseId}`,
+        method: 'PATCH',
+        body: updates,
       }),
-      invalidatesTags: ["Courses"],
+      transformResponse: (res: { course: ICourse }) => res.course,
+      invalidatesTags: (_result, _error, { courseId }) => [
+        { type: 'Courses', id: courseId },
+        { type: 'Courses', id: 'LIST' },
+      ],
     }),
 
-    getUploadVideoUrl: build.mutation<
-      { uploadUrl: string; videoUrl: string },
-      {
-        courseId: string;
-        chapterId: string;
-        sectionId: string;
-        fileName: string;
-        fileType: string;
-      }
-    >({
-      query: ({ courseId, sectionId, chapterId, fileName, fileType }) => ({
-        url: `courses/${courseId}/sections/${sectionId}/chapters/${chapterId}/get-upload-url`,
-        method: "POST",
-        body: { fileName, fileType },
-      }),
+    // ASSUMED: DELETE /api/instructor/courses/:id
+    deleteCourse: build.mutation<{ message?: string }, string>({
+      query: (courseId) => ({ url: `instructor/courses/${courseId}`, method: 'DELETE' }),
+      invalidatesTags: (_result, _error, courseId) => [
+        { type: 'Courses', id: courseId },
+        { type: 'Courses', id: 'LIST' },
+      ],
     }),
 
-    /* 
-    ===============
-    TRANSACTIONS
-    =============== 
-    */
-    getTransactions: build.query<Transaction[], string>({
-      query: (userId) => `transactions?userId=${userId}`,
-    }),
-    createStripePaymentIntent: build.mutation<
-      { clientSecret: string },
-      { amount: number }
-    >({
-      query: ({ amount }) => ({
-        url: `/transactions/stripe/payment-intent`,
-        method: "POST",
-        body: { amount },
-      }),
-    }),
-    createTransaction: build.mutation<Transaction, Partial<Transaction>>({
-      query: (transaction) => ({
-        url: "transactions",
-        method: "POST",
-        body: transaction,
-      }),
+    /* ----------------------------- transactions ----------------------------- */
+    // ASSUMED: GET /api/transactions -> { transactions } (the signed-in user's own)
+    getTransactions: build.query<ITransaction[], void>({
+      query: () => 'transactions',
+      transformResponse: (res: { transactions: ITransaction[] }) => res.transactions,
+      providesTags: ['Transactions'],
     }),
 
-    /* 
-    ===============
-    USER COURSE PROGRESS
-    =============== 
-    */
-    getUserEnrolledCourses: build.query<Course[], string>({
-      query: (userId) => `users/course-progress/${userId}/enrolled-courses`,
-      providesTags: ["Courses", "UserCourseProgress"],
+    // ASSUMED: POST /api/stripe/checkout -> { url }. The server looks up the price itself; the
+    // browser sends only the course id. Transactions are recorded by the server (webhook), not here.
+    createCheckoutSession: build.mutation<{ url: string }, { courseId: string }>({
+      query: (body) => ({ url: 'stripe/checkout', method: 'POST', body }),
     }),
 
-    getUserCourseProgress: build.query<
-      UserCourseProgress,
-      { userId: string; courseId: string }
-    >({
-      query: ({ userId, courseId }) =>
-        `users/course-progress/${userId}/courses/${courseId}`,
-      providesTags: ["UserCourseProgress"],
+    /* ------------------------------ learning ------------------------------- */
+    // ASSUMED: GET /api/courses/enrolled -> { courses }
+    getUserEnrolledCourses: build.query<ICourse[], void>({
+      query: () => 'courses/enrolled',
+      transformResponse: (res: { courses: ICourse[] }) => res.courses,
+      providesTags: ['EnrolledCourses', 'UserCourseProgress'],
     }),
 
+    // GET /api/courses/:id/progress -> { progress }
+    getUserCourseProgress: build.query<IUserProgress, string>({
+      query: (courseId) => `courses/${courseId}/progress`,
+      transformResponse: (res: { progress?: IUserProgress | null }) => res.progress ?? { chapters: [] },
+      providesTags: (_result, _error, courseId) => [{ type: 'UserCourseProgress', id: courseId }],
+    }),
+
+    // PUT /api/courses/:id/progress  body: { chapters }
     updateUserCourseProgress: build.mutation<
-      UserCourseProgress,
-      {
-        userId: string;
-        courseId: string;
-        progressData: {
-          sections: SectionProgress[];
-        };
-      }
+      { ok?: boolean },
+      { courseId: string; chapters: IChapterProgress[] }
     >({
-      query: ({ userId, courseId, progressData }) => ({
-        url: `users/course-progress/${userId}/courses/${courseId}`,
-        method: "PUT",
-        body: progressData,
+      query: ({ courseId, chapters }) => ({
+        url: `courses/${courseId}/progress`,
+        method: 'PUT',
+        body: { chapters },
       }),
-      invalidatesTags: ["UserCourseProgress"],
-      async onQueryStarted(
-        { userId, courseId, progressData },
-        { dispatch, queryFulfilled }
-      ) {
-        const patchResult = dispatch(
-          api.util.updateQueryData(
-            "getUserCourseProgress",
-            { userId, courseId },
-            (draft) => {
-              Object.assign(draft, {
-                ...draft,
-                sections: progressData.sections,
-              });
-            }
-          )
-        );
+      invalidatesTags: (_result, _error, { courseId }) => [{ type: 'UserCourseProgress', id: courseId }],
+      // Show the change at once; put it back if the server refuses
+      async onQueryStarted({ courseId, chapters }, { dispatch, queryFulfilled }) {
+        const patch = dispatch(
+          api.util.updateQueryData('getUserCourseProgress', courseId, (draft) => {
+            draft.chapters = chapters
+          })
+        )
         try {
-          await queryFulfilled;
+          await queryFulfilled
         } catch {
-          patchResult.undo();
+          patch.undo()
         }
       },
     }),
   }),
-});
+})
 
 export const {
-  useUpdateUserMutation,
+  useGetSettingsQuery,
+  useUpdateSettingsMutation,
+  useGetCoursesQuery,
+  useGetCourseQuery,
   useCreateCourseMutation,
   useUpdateCourseMutation,
   useDeleteCourseMutation,
-  useGetCoursesQuery,
-  useGetCourseQuery,
-  useGetUploadVideoUrlMutation,
   useGetTransactionsQuery,
-  useCreateTransactionMutation,
-  useCreateStripePaymentIntentMutation,
+  useCreateCheckoutSessionMutation,
   useGetUserEnrolledCoursesQuery,
   useGetUserCourseProgressQuery,
   useUpdateUserCourseProgressMutation,
-} = api;
+} = api
+
