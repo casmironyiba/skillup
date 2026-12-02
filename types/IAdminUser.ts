@@ -1,4 +1,3 @@
-import { Timestamp } from "@google-cloud/firestore"
 import { PublicMetadata } from "./IBaseUser"
 import { IBaseUser } from "./user"
 
@@ -9,7 +8,7 @@ export interface IAdminUser extends IBaseUser {
   managedUsers?: string[] // User IDs this admin manages
   accessHistory?: Array<{
     action: string
-    timestamp: Timestamp
+    timestamp: Date | string
     resource?: string
     ipAddress?: string
   }>
@@ -33,3 +32,5 @@ export interface IAdminUser extends IBaseUser {
     riskLevel?: 'low' | 'medium' | 'high'
   }
 }
+
+
