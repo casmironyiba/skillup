@@ -1,40 +1,49 @@
-import { getEnrolledStudents } from '@/lib/firebase-services/createEnrollmentData';
-import { IEnrollment } from '@/types/user';
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react'
+import type { IEnrollment } from '@/types/user'
 
-
-// Hook to get enrolled students for a specific course
-function useEnrolledCourseStudents(courseId?: string) {
-  const [students, setStudents] = useState<IEnrollment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+/** Students enrolled in one of the signed-in instructor's courses. */
+export function useEnrolledCourseStudents(courseId?: string | null) {
+  const [students, setStudents] = useState<IEnrollment[]>([])
+  const [loading, setLoading] = useState(Boolean(courseId))
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    // No course selected: nothing to load, and nothing stale to show
     if (!courseId) {
-      setLoading(false);
-      return;
+      setStudents([])
+      setError(null)
+      setLoading(false)
+      return undefined
     }
 
-    const fetchEnrolledStudents = async () => {
+    const controller = new AbortController()
+    setStudents([]) // don't show the previous course's students while this one loads
+    setLoading(true)
+    setError(null)
+
+    const load = async () => {
       try {
-        setLoading(true);
-        setError(null);
-
-        const enrolledStudents = await getEnrolledStudents(courseId);
-        setStudents(enrolledStudents);
-        console.log("Fetched enrolled students:", enrolledStudents);
+        // The server checks that the signed-in user is this course's instructor
+        const res = await fetch(`/api/instructor/courses/${encodeURIComponent(courseId)}/students`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        const data: { students?: IEnrollment[]; error?: string } = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || `Failed to fetch enrolled students (${res.status})`)
+        setStudents(Array.isArray(data.students) ? data.students : [])
       } catch (err) {
-        console.error("Error fetching enrolled students:", err);
-        setError('Failed to fetch enrolled students');
+        if (controller.signal.aborted) return
+        console.error('Error fetching enrolled students:', err)
+        setError(err instanceof Error ? err.message : 'Failed to fetch enrolled students')
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false)
       }
-    };
+    }
 
-    fetchEnrolledStudents();
-  }, [courseId]);
+    void load()
+    return () => controller.abort()
+  }, [courseId])
 
-  return { students, loading, error };
+  return { students, loading, error }
 }
 
-export { useEnrolledCourseStudents };

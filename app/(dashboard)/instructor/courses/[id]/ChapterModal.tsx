@@ -1,117 +1,76 @@
 import { CustomFormField } from "@/components/CustomFormField";
 import CustomModal from "@/components/CustomModal";
 import { Button } from "@/components/ui/button";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
+import { Form } from "@/components/ui/form";
 import { ChapterFormData, chapterSchema } from "@/lib/schemas";
+import { addChapter, closeChapterModal, editChapter } from "@/state";
+import { useAppDispatch, useAppSelector } from "@/state/redux";
+import { IChapter } from "@/types/user";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { X } from "lucide-react";
 import React, { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
-// import { v4 as uuidv4 } from "uuid";
+import { v4 as uuidv4 } from "uuid";
 
-interface ChapterModalProps {
-  isOpen: boolean;
-  sections: ISection[];
-  selectedISectionIndex: number | null;
-  selectedChapterIndex: number | null;
-  onClose: () => void;
-  onSave: (
-    sectionIndex: number,
-    chapterIndex: number | null,
-    chapter: IChapter
-  ) => void;
-}
+const ChapterModal = () => {
+  const dispatch = useAppDispatch();
+  const { isChapterModalOpen, selectedChapterIndex, chapters } = useAppSelector(
+    (state) => state.global.courseEditor
+  );
 
-const ChapterModal: React.FC<ChapterModalProps> = ({
-  isOpen,
-  sections,
-  selectedISectionIndex,
-  selectedChapterIndex,
-  onClose,
-  onSave,
-}) => {
-  const chapter: IChapter | undefined =
-    selectedISectionIndex !== null && selectedChapterIndex !== null
-      ? sections[selectedISectionIndex]?.chapters[selectedChapterIndex]
-      : undefined;
+  const chapter = selectedChapterIndex !== null ? chapters[selectedChapterIndex] ?? null : null;
 
   const methods = useForm<ChapterFormData>({
     resolver: zodResolver(chapterSchema),
-    defaultValues: {
-      title: "",
-      content: "",
-      video: "",
-    },
+    defaultValues: { title: "", description: "" },
   });
 
   useEffect(() => {
-    if (chapter) {
-      methods.reset({
-        title: chapter.title,
-        content: chapter.content,
-        video: chapter.video || "",
-      });
-    } else {
-      methods.reset({
-        title: "",
-        content: "",
-        video: "",
-      });
-    }
-  }, [chapter, methods]);
+    methods.reset({
+      title: chapter?.title ?? "",
+      description: chapter?.description ?? "",
+    });
+  }, [chapter, isChapterModalOpen, methods]);
 
-  const handleClose = () => {
-    methods.reset();
+  const onClose = () => dispatch(closeChapterModal());
+
+  const onSubmit = (data: ChapterFormData) => {
+    const newChapter: IChapter = {
+      id: chapter?.id || uuidv4(),
+      title: data.title,
+      description: data.description,
+      sections: chapter?.sections ?? [],
+      order: chapter?.order ?? chapters.length + 1,
+      isPublished:true
+    };
+
+    if (selectedChapterIndex === null) {
+      dispatch(addChapter(newChapter));
+    } else {
+      dispatch(editChapter({ index: selectedChapterIndex, chapter: newChapter }));
+    }
+
+    toast.success(
+      `Chapter ${selectedChapterIndex === null ? "added" : "updated"} successfully but you need to save the course to apply the changes`
+    );
     onClose();
   };
 
-  const onSubmit = (data: ChapterFormData) => {
-    if (selectedISectionIndex === null) return;
-
-    const newChapter: IChapter = {
-      chapterId: chapter?.chapterId || crypto.randomUUID(),
-      title: data.title,
-      content: data.content,
-      type: data.video ? "Video" : "Text",
-      video: data.video,
-      order: chapter?.order || 0,
-      duration: chapter?.duration,
-    };
-
-    onSave(selectedISectionIndex, selectedChapterIndex, newChapter);
-
-    toast.success(
-      `Chapter ${selectedChapterIndex === null ? 'added' : 'updated'} successfully but you need to save the course to apply the changes`
-    );
-    handleClose();
-  };
-
   return (
-    <CustomModal isOpen={isOpen} onClose={handleClose}>
-      <div className="chapter-modal">
-        <div className="chapter-modal__header">
-          <h2 className="chapter-modal__title">
-            {selectedChapterIndex === null ? 'Add' : 'Edit'} Chapter
+    <CustomModal isOpen={isChapterModalOpen} onClose={onClose}>
+      <div className="section-modal">
+        <div className="section-modal__header">
+          <h2 className="section-modal__title">
+            {selectedChapterIndex === null ? "Add" : "Edit"} Chapter
           </h2>
-          <button onClick={handleClose} className="chapter-modal__close">
+          <button type="button" onClick={onClose} className="section-modal__close">
             <X className="w-6 h-6" />
           </button>
         </div>
 
         <Form {...methods}>
-          <form
-            onSubmit={methods.handleSubmit(onSubmit)}
-            className="chapter-modal__form"
-          >
+          <form onSubmit={methods.handleSubmit(onSubmit)} className="section-modal__form">
             <CustomFormField
               name="title"
               label="Chapter Title"
@@ -119,52 +78,14 @@ const ChapterModal: React.FC<ChapterModalProps> = ({
             />
 
             <CustomFormField
-              name="content"
-              label="Chapter Content"
+              name="description"
+              label="Chapter Description"
               type="textarea"
-              placeholder="Write chapter content here"
+              placeholder="Write chapter description here"
             />
 
-            <FormField
-              control={methods.control}
-              name="video"
-              render={({ field: { onChange, value } }) => (
-                <FormItem>
-                  <FormLabel className="text-customgreys-dirtyGrey text-sm">
-                    Chapter Video
-                  </FormLabel>
-                  <FormControl>
-                    <div>
-                      <Input
-                        type="file"
-                        accept="video/*"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            onChange(file);
-                          }
-                        }}
-                        className="border-none bg-customgreys-darkGrey py-2 cursor-pointer"
-                      />
-                      {typeof value === "string" && value && (
-                        <div className="my-2 text-sm text-gray-600">
-                          Current video: {value.split("/").pop()}
-                        </div>
-                      )}
-                      {value instanceof File && (
-                        <div className="my-2 text-sm text-gray-600">
-                          Selected file: {value.name}
-                        </div>
-                      )}
-                    </div>
-                  </FormControl>
-                  <FormMessage className="text-red-400" />
-                </FormItem>
-              )}
-            />
-
-            <div className="chapter-modal__actions">
-              <Button type="button" variant="outline" onClick={handleClose}>
+            <div className="section-modal__actions">
+              <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
               <Button type="submit" className="bg-primary-700">
@@ -179,4 +100,3 @@ const ChapterModal: React.FC<ChapterModalProps> = ({
 };
 
 export default ChapterModal;
-

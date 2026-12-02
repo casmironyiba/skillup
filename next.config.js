@@ -1,17 +1,24 @@
-const NodePolyfillPlugin = require('node-polyfill-webpack-plugin')
-
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
-    domains: [
-      'firebasestorage.googleapis.com',
-      'lh3.googleusercontent.com',  // Google profile images
-      'lh4.googleusercontent.com',  // Google profile images (alternative)
-      'lh5.googleusercontent.com',  // Google profile images (alternative)
-      'lh6.googleusercontent.com',  // Google profile images (alternative)
-      'graph.facebook.com',         // Facebook profile images
-      'platform-lookaside.fbsbx.com', // Facebook alternative
-      'avatars.githubusercontent.com', // GitHub profile images
+    remotePatterns: [
+      {
+        protocol: 'https',
+        hostname: 'res.cloudinary.com',
+        pathname: '/codewithcasmir/**',
+      },
+      // Google profile images
+      { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
+      { protocol: 'https', hostname: 'lh4.googleusercontent.com' },
+      { protocol: 'https', hostname: 'lh5.googleusercontent.com' },
+      { protocol: 'https', hostname: 'lh6.googleusercontent.com' },
+      // Facebook profile images
+      { protocol: 'https', hostname: 'graph.facebook.com' },
+      { protocol: 'https', hostname: 'platform-lookaside.fbsbx.com' },
+      // GitHub profile images
+      { protocol: 'https', hostname: 'avatars.githubusercontent.com' },
+      { protocol: 'https', hostname: 'res.cloudinary.com' },
+      { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
     ],
   },
   webpack: (config) => {
@@ -20,27 +27,8 @@ const nextConfig = {
       layers: true,
       asyncWebAssembly: true,
     };
-    config.plugins.push(new NodePolyfillPlugin());
     return config;
   },
-  // 👇 Add this to allow popups to close themselves safely
-  // async headers() {
-  //   return [
-  //     {
-  //       source: '/(.*)',
-  //       headers: [
-  //         {
-  //           key: 'Cross-Origin-Opener-Policy',
-  //           value: 'same-origin-allow-popups',
-  //         },
-  //         {
-  //           key: 'Cross-Origin-Embedder-Policy',
-  //           value: 'require-corp',
-  //         },
-  //       ],
-  //     },
-  //   ];
-  // }
 };
 
 module.exports = nextConfig;

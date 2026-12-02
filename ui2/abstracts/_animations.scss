@@ -1,5 +1,0 @@
-
-@mixin animations($name, $duration, $timing, $fill) {
-  animation: #{$name} #{$duration} #{$timing} #{$fill};
-}
-

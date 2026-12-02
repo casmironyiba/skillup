@@ -1,58 +1,71 @@
-import AccordionSections from "@/components/AccordionSections";
-import { Button } from "@/components/ui/button";
-import Linker from "@/components/ui/linker";
-import { useAuth } from "@/context/AuthContext";
-import { formatPrice } from "@/lib/utils";
-import { ISelectedCourseProps } from "@/types/user";
-import React from "react";
+'use client'
+
+import React from 'react'
+import Link from 'next/link'
+import { Check, Users } from 'lucide-react'
+import Curriculum from '@/components/course/Curriculum'
+import { useAuth } from '@/context/AuthContext'
+import { formatPrice } from '@/lib/utils'
+import { isUserEnrolled, plural } from '@/lib/courseStats'
+import { ISelectedCourseProps } from '@/types/user'
+
+const focusRing = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B6DFF]'
 
 const SelectedCourse = ({ course, handleEnrollNow }: ISelectedCourseProps) => {
-  const { user } = useAuth();
-  console.log(course.enrolledStudents)
-  console.log(user)
+  const { user } = useAuth()
+  const enrolled = isUserEnrolled(course, user)
+  const learners = course.enrolledStudents?.length ?? 0
+
   return (
-    <div className="selected-course">
-      <div>
-        <h3 className="selected-course__title">{course.title}</h3>
-        <p className="selected-course__author">
-          By {course.instructorName} |{" "}
-          <span className="selected-course__enrollment-count">
-            {course?.enrolledStudents?.length}
-          </span>
+    <div className="flex flex-col">
+      <div className="p-6 pb-4">
+        <h2 className="text-xl font-semibold leading-snug text-[#F2F4FF]">{course.title}</h2>
+        <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[#9AA6D6]">
+          <span>By {course.instructorName}</span>
+          {learners > 0 && (
+            <span className="inline-flex items-center gap-1.5">
+              <Users aria-hidden className="h-4 w-4 text-[#7F8BB8]" />
+              {plural(learners, 'learner')}
+            </span>
+          )}
         </p>
+        <p className="mt-4 text-sm leading-relaxed text-[#8D98C4]">{course.description}</p>
       </div>
 
-      <div className="selected-course__content">
-        <p className="selected-course__description">{course.description}</p>
+      <div className="px-6 pb-6">
+        <h3 className="mb-3 text-sm font-semibold text-[#F2F4FF]">Course content</h3>
+        <Curriculum chapters={course.chapters} compact />
+      </div>
 
-        <div className="selected-course__sections">
-          <h4 className="selected-course__sections-title">Course Content</h4>
-          <AccordionSections chapters={course.chapters} />
-        </div>
+      <div className="sticky bottom-0 flex items-center gap-3 border-t border-[#1C2650] bg-[#10172F] px-6 py-4">
+        <span className="mr-auto text-lg font-semibold text-[#F2F4FF]">
+          {course.price ? formatPrice(course.price) : 'Free'}
+        </span>
 
-        <div className="selected-course__footer">
-          <span className="selected-course__price">
-            {formatPrice(course.price)}
+        <Link
+          href={`/coursepreviews/${course.id}`}
+          className={`inline-flex h-10 items-center rounded-lg border border-[#243056] px-4 text-sm font-medium text-[#E8ECFF] transition-colors hover:border-[#3A4780] ${focusRing}`}
+        >
+          Preview
+        </Link>
+
+        {enrolled ? (
+          <span className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#10261E] px-4 text-sm font-medium text-[#9BE3BE]">
+            <Check aria-hidden className="h-4 w-4" />
+            Enrolled
           </span>
-
-          <span className="w-[80px] h-[22px] rounded-md  bg-yellow-500 text-center  hover:bg-green-500 hover:scale-150 transition-transform ">
-            <Linker href={`/coursepreviews/${course.id}`} className='color-blue-500 '>Previews</Linker>
-          </span>
-
-          {course.enrolledStudents?.find((student) => student.studentEmail === user?.email) ? (
-            <span className="text-primary-700 font-semibold">Enrolled</span>
-          ) : (
-            <Button
-              onClick={() => handleEnrollNow(course.id as string)}
-              className="bg-primary-700 hover:bg-primary-600"
-            >
-              Enroll Now
-            </Button>
-          )}
-        </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => handleEnrollNow(course.id as string)}
+            className={`inline-flex h-10 items-center rounded-lg bg-[#6A47F5] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#5B38E6] ${focusRing}`}
+          >
+            Enroll now
+          </button>
+        )}
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default SelectedCourse;
+export default SelectedCourse

@@ -1,58 +1,53 @@
+'use client'
+
 import React, { FC, useState } from 'react'
 import { Download, FileText, MessageSquare, TrendingUp, Video, X, Send, Users } from 'lucide-react'
 import { Quiz } from '@mui/icons-material'
-import { ICourse } from '@/types/user';
-import Linker from '@/components/ui/linker';
-import { useEnrolledCourseStudents } from '@/hooks/courses/useEnrolledCourseStudents';
-import { collection, addDoc, doc, writeBatch } from 'firebase/firestore';
-import { db } from '@/lib/firebase-services/firebaseConfig';
+import { ICourse } from '@/types/user'
+import { useEnrolledCourseStudents } from '@/hooks/courses/useEnrolledCourseStudents'
+import Image from 'next/image'
 
 interface IStudent {
-  id?: string;
-  userId?: string;
-  name?: string;
-  email?: string;
-  profileImage?: string;
-  enrolledAt?: string;
-  progress?: number;
-  completedLessons?: number;
-  lastAccessedAt?: string;
+  id?: string
+  userId?: string
+  name?: string
+  email?: string
+  profileImage?: string
+  enrolledAt?: string
+  progress?: number
+  completedLessons?: number
+  lastAccessedAt?: string
 }
 
 interface CourseModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  courses: ICourse[];
-  loading: boolean;
-  onSelectCourse: (courseId: string) => void;
-  title?: string;
+  isOpen: boolean
+  onClose: () => void
+  courses: ICourse[]
+  loading: boolean
+  onSelectCourse: (courseId: string) => void
+  title?: string
 }
 
-const CourseModal: FC<CourseModalProps> = ({ 
-  isOpen, 
-  onClose, 
-  courses, 
-  loading, 
+const CourseModal: FC<CourseModalProps> = ({
+  isOpen,
+  onClose,
+  courses,
+  loading,
   onSelectCourse,
-  title = "Select a Course" 
+  title = 'Select a Course',
 }) => {
-  if (!isOpen) return null;
+  if (!isOpen) return null
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[80vh] overflow-hidden">
-        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
           <h2 className="text-xl font-semibold text-gray-900">{title}</h2>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-          >
+          <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
             <X size={20} className="text-gray-500" />
           </button>
         </div>
 
-        {/* Content */}
         <div className="p-6 overflow-y-auto max-h-[calc(80vh-120px)]">
           {loading ? (
             <div className="flex items-center justify-center py-12">
@@ -83,13 +78,11 @@ const CourseModal: FC<CourseModalProps> = ({
                       {course.title}
                     </h3>
                     {course.description && (
-                      <p className="text-sm text-gray-600 mt-1 line-clamp-2">
-                        {course.description}
-                      </p>
+                      <p className="text-sm text-gray-600 mt-1 line-clamp-2">{course.description}</p>
                     )}
                     <div className="flex items-center gap-4 mt-2">
                       <span className="text-xs text-gray-500">
-                        Students: {course.enrolledStudents?.length || 0}
+                        Students: {course.enrollmentCount|| 0}
                       </span>
                       <span className="text-xs text-gray-500 capitalize">
                         Status: {course.status || 'Draft'}
@@ -108,20 +101,20 @@ const CourseModal: FC<CourseModalProps> = ({
         </div>
       </div>
     </div>
-  );
+  )
 }
 
 // Student Selection Modal Component
 const StudentsModal: FC<{
-  isOpen: boolean;
-  onClose: () => void;
-  students: IStudent[];
-  loading: boolean;
-  onSelectStudent: (student: IStudent) => void;
-  onMessageAll: () => void;
-  courseName?: string;
+  isOpen: boolean
+  onClose: () => void
+  students: IStudent[]
+  loading: boolean
+  onSelectStudent: (student: IStudent) => void
+  onMessageAll: () => void
+  courseName?: string
 }> = ({ isOpen, onClose, students, loading, onSelectStudent, onMessageAll, courseName }) => {
-  if (!isOpen) return null;
+  if (!isOpen) return null
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -129,17 +122,14 @@ const StudentsModal: FC<{
         <div className="flex items-center justify-between p-6 border-b">
           <div>
             <h2 className="text-xl font-semibold">Select Students to Message</h2>
-            {courseName && (
-              <p className="text-sm text-gray-600 mt-1">Course: {courseName}</p>
-            )}
+            {courseName && <p className="text-sm text-gray-600 mt-1">Course: {courseName}</p>}
           </div>
           <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
             <X size={20} />
           </button>
         </div>
-        
+
         <div className="p-6">
-          {/* Message All Button */}
           <button
             onClick={onMessageAll}
             className="w-full flex items-center justify-center gap-2 p-3 mb-4 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50"
@@ -148,8 +138,7 @@ const StudentsModal: FC<{
             <Users size={20} />
             Message All Students ({students.length})
           </button>
-          
-          {/* Students List */}
+
           <div className="space-y-2 max-h-96 overflow-y-auto">
             {loading ? (
               <div className="text-center py-8">
@@ -170,9 +159,9 @@ const StudentsModal: FC<{
                 >
                   <div className="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center flex-shrink-0">
                     {student.profileImage ? (
-                      <img
+                      <Image
                         src={student.profileImage}
-                        alt={student.name}
+                        alt={student.name as string}
                         className="w-10 h-10 rounded-full object-cover"
                       />
                     ) : (
@@ -185,7 +174,8 @@ const StudentsModal: FC<{
                     <p className="font-medium text-gray-900">{student.name || 'Unknown Student'}</p>
                     <p className="text-sm text-gray-600 truncate">{student.email}</p>
                     <p className="text-xs text-gray-500">
-                      Progress: {student.progress || 0}% • Enrolled: {student.enrolledAt ? new Date(student.enrolledAt).toLocaleDateString() : 'N/A'}
+                      Progress: {student.progress || 0}% • Enrolled:{' '}
+                      {student.enrolledAt ? new Date(student.enrolledAt).toLocaleDateString() : 'N/A'}
                     </p>
                   </div>
                 </button>
@@ -195,33 +185,32 @@ const StudentsModal: FC<{
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
 // Message Modal Component
 const MessageModal: FC<{
-  isOpen: boolean;
-  onClose: () => void;
-  recipient: IStudent | 'all';
-  students: IStudent[];
-  onSendMessage: (message: string, recipient: IStudent | 'all') => void;
-  sending: boolean;
-  courseName?: string;
+  isOpen: boolean
+  onClose: () => void
+  recipient: IStudent | 'all'
+  students: IStudent[]
+  onSendMessage: (message: string, recipient: IStudent | 'all') => Promise<boolean>
+  sending: boolean
+  courseName?: string
 }> = ({ isOpen, onClose, recipient, students, onSendMessage, sending, courseName }) => {
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState('')
 
-  if (!isOpen) return null;
+  if (!isOpen) return null
 
-  const handleSend = () => {
-    if (message.trim()) {
-      onSendMessage(message.trim(), recipient);
-      setMessage('');
-    }
-  };
+  const handleSend = async () => {
+    const text = message.trim()
+    if (!text) return
+    const ok = await onSendMessage(text, recipient)
+    if (ok) setMessage('') // keep the text if sending failed
+  }
 
-  const recipientText = recipient === 'all' 
-    ? `All Students (${students.length})` 
-    : recipient.name || 'Unknown Student';
+  const recipientText =
+    recipient === 'all' ? `All Students (${students.length})` : recipient.name || 'Unknown Student'
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -229,29 +218,28 @@ const MessageModal: FC<{
         <div className="flex items-center justify-between p-6 border-b">
           <div>
             <h2 className="text-xl font-semibold">Send Message</h2>
-            {courseName && (
-              <p className="text-sm text-gray-600">Course: {courseName}</p>
-            )}
+            {courseName && <p className="text-sm text-gray-600">Course: {courseName}</p>}
           </div>
           <button onClick={onClose} className="p-2 hover:bg-gray-100 rounded-lg transition-colors">
             <X size={20} />
           </button>
         </div>
-        
+
         <div className="p-6">
           <div className="mb-4">
             <p className="text-sm text-gray-600">Sending to:</p>
             <p className="font-medium text-gray-900">{recipientText}</p>
           </div>
-          
+
           <textarea
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Type your message here..."
+            maxLength={2000}
             className="w-full h-32 p-3 border border-gray-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
             disabled={sending}
           />
-          
+
           <div className="flex gap-2 mt-4">
             <button
               onClick={onClose}
@@ -276,8 +264,8 @@ const MessageModal: FC<{
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
 interface QuickActionProps {
   courses: ICourse[]
@@ -285,103 +273,109 @@ interface QuickActionProps {
 }
 
 const QuickAction: FC<QuickActionProps> = ({ courses, loading }) => {
-  const [showCourseModal, setShowCourseModal] = useState(false);
-  const [showStudentsModal, setShowStudentsModal] = useState(false);
-  const [showMessageModal, setShowMessageModal] = useState(false);
-  const [selectedCourse, setSelectedCourse] = useState<ICourse | null>(null);
-  const [messageRecipient, setMessageRecipient] = useState<IStudent | 'all' | null>(null);
-  const [sendingMessage, setSendingMessage] = useState(false);
-  const [currentAction, setCurrentAction] = useState<string>('');
+  const [showCourseModal, setShowCourseModal] = useState(false)
+  const [showStudentsModal, setShowStudentsModal] = useState(false)
+  const [showMessageModal, setShowMessageModal] = useState(false)
+  const [selectedCourse, setSelectedCourse] = useState<ICourse | null>(null)
+  const [messageRecipient, setMessageRecipient] = useState<IStudent | 'all' | null>(null)
+  const [sendingMessage, setSendingMessage] = useState(false)
+  const [currentAction, setCurrentAction] = useState<string>('')
 
-  // Get students for the selected course
-  const { students, loading: studentsLoading, error } = useEnrolledCourseStudents(
+  // Students enrolled in the selected course (fetched from /api/instructor/courses/[id]/students)
+  const { students: rawStudents, loading: studentsLoading } = useEnrolledCourseStudents(
     selectedCourse?.id
-  );
+  )
+  const students = rawStudents as unknown as IStudent[]
 
   const handleActionClick = (actionLabel: string) => {
-    setCurrentAction(actionLabel);
+    setCurrentAction(actionLabel)
 
     if (actionLabel === 'Message Students') {
-      // For messaging, we need to first show course selection, then students
       if (courses.length === 1) {
-        // If only one course, skip course selection
-        setSelectedCourse(courses[0]);
-        setShowStudentsModal(true);
+        // Only one course: skip course selection
+        setSelectedCourse(courses[0])
+        setShowStudentsModal(true)
       } else {
-        // Show course selection modal first
-        setShowCourseModal(true);
+        setShowCourseModal(true)
       }
     } else if (['Upload Video', 'Create Quiz', 'Add Assignment'].includes(actionLabel)) {
-      setShowCourseModal(true);
+      setShowCourseModal(true)
     } else {
-      console.log(`Clicked: ${actionLabel}`);
+      console.log(`Clicked: ${actionLabel}`)
     }
-  };
+  }
 
   const handleSelectCourse = (courseId: string) => {
-    const course = courses.find(c => c.id === courseId);
+    const course = courses.find((c) => c.id === courseId)
     if (course) {
-      setSelectedCourse(course);
-      setShowCourseModal(false);
+      setSelectedCourse(course)
+      setShowCourseModal(false)
 
       if (currentAction === 'Message Students') {
-        // Open students modal for messaging
-        setShowStudentsModal(true);
+        setShowStudentsModal(true)
       } else {
-        // For other actions, navigate or handle accordingly
-        console.log(`Navigating to /instructor/courses/${courseId} for ${currentAction}`);
-        // router.push(`/instructor/courses/${courseId}`);
+        console.log(`Navigating to /instructor/courses/${courseId} for ${currentAction}`)
+        // router.push(`/instructor/courses/${courseId}`)
       }
     }
-  };
+  }
 
   const handleSelectStudent = (student: IStudent) => {
-    setMessageRecipient(student);
-    setShowStudentsModal(false);
-    setShowMessageModal(true);
-  };
+    setMessageRecipient(student)
+    setShowStudentsModal(false)
+    setShowMessageModal(true)
+  }
 
   const handleMessageAll = () => {
-    setMessageRecipient('all');
-    setShowStudentsModal(false);
-    setShowMessageModal(true);
-  };
-
-  const handleSendMessage = async (message: string, recipient: IStudent | 'all') => {
-    setSendingMessage(true);
-    
-    try {
-      if (recipient === 'all') {
-        // Send to all students
-        await sendMessageToAllStudents(selectedCourse?.id || '', students, message);
-      } else {
-        // Send to individual student
-        await sendMessageToStudent(recipient, message, selectedCourse?.id || '');
-      }
-      
-      // Success handling
-      console.log('Message sent successfully');
-      closeAllModals();
-      
-      // You could add a success toast here
-      alert('Message sent successfully!');
-      
-    } catch (error) {
-      console.error('Error sending message:', error);
-      alert('Error sending message. Please try again.');
-    } finally {
-      setSendingMessage(false);
-    }
-  };
+    setMessageRecipient('all')
+    setShowStudentsModal(false)
+    setShowMessageModal(true)
+  }
 
   const closeAllModals = () => {
-    setShowCourseModal(false);
-    setShowStudentsModal(false);
-    setShowMessageModal(false);
-    setSelectedCourse(null);
-    setMessageRecipient(null);
-    setCurrentAction('');
-  };
+    setShowCourseModal(false)
+    setShowStudentsModal(false)
+    setShowMessageModal(false)
+    setSelectedCourse(null)
+    setMessageRecipient(null)
+    setCurrentAction('')
+  }
+
+  // Returns true on success so the modal knows whether to clear the text
+  const handleSendMessage = async (
+    message: string,
+    recipient: IStudent | 'all'
+  ): Promise<boolean> => {
+    if (!selectedCourse?.id) return false
+
+    const recipientId = recipient === 'all' ? 'all' : recipient.userId
+    if (!recipientId) {
+      alert('This student has no user id. Please refresh and try again.')
+      return false
+    }
+
+    setSendingMessage(true)
+    try {
+      const res = await fetch('/api/instructor/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ courseId: selectedCourse.id, recipientId, message }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data?.error || 'Failed to send message')
+      }
+      closeAllModals()
+      alert('Message sent successfully!')
+      return true
+    } catch (error) {
+      console.error('Error sending message:', error)
+      alert(error instanceof Error ? error.message : 'Error sending message. Please try again.')
+      return false
+    } finally {
+      setSendingMessage(false)
+    }
+  }
 
   return (
     <>
@@ -394,7 +388,7 @@ const QuickAction: FC<QuickActionProps> = ({ courses, loading }) => {
             { label: 'Add Assignment', icon: FileText, color: 'bg-green-500' },
             { label: 'Message Students', icon: MessageSquare, color: 'bg-purple-500' },
             { label: 'View Analytics', icon: TrendingUp, color: 'bg-orange-500' },
-            { label: 'Export Data', icon: Download, color: 'bg-gray-500' }
+            { label: 'Export Data', icon: Download, color: 'bg-gray-500' },
           ].map((action, index) => (
             <button
               key={index}
@@ -410,17 +404,17 @@ const QuickAction: FC<QuickActionProps> = ({ courses, loading }) => {
         </div>
       </div>
 
-      {/* Course Selection Modal */}
       <CourseModal
         isOpen={showCourseModal}
         onClose={closeAllModals}
         courses={courses}
         loading={loading}
         onSelectCourse={handleSelectCourse}
-        title={currentAction === 'Message Students' ? 'Select Course to Message Students' : 'Select a Course'}
+        title={
+          currentAction === 'Message Students' ? 'Select Course to Message Students' : 'Select a Course'
+        }
       />
 
-      {/* Students Selection Modal */}
       <StudentsModal
         isOpen={showStudentsModal}
         onClose={closeAllModals}
@@ -431,93 +425,19 @@ const QuickAction: FC<QuickActionProps> = ({ courses, loading }) => {
         courseName={selectedCourse?.title}
       />
 
-      {/* Message Modal */}
-      <MessageModal
-        isOpen={showMessageModal}
-        onClose={closeAllModals}
-        recipient={messageRecipient}
-        students={students}
-        onSendMessage={handleSendMessage}
-        sending={sendingMessage}
-        courseName={selectedCourse?.title}
-      />
+      {messageRecipient && (
+        <MessageModal
+          isOpen={showMessageModal}
+          onClose={closeAllModals}
+          recipient={messageRecipient}
+          students={students}
+          onSendMessage={handleSendMessage}
+          sending={sendingMessage}
+          courseName={selectedCourse?.title}
+        />
+      )}
     </>
-  );
+  )
 }
 
-// Firebase functions for sending messages
-async function sendMessageToStudent(student: IStudent, message: string, courseId: string) {
-  try {
-    // Add to messages collection
-    const messagesRef = collection(db, 'messages');
-    await addDoc(messagesRef, {
-      recipientId: student.userId,
-      recipientName: student.name,
-      recipientEmail: student.email,
-      message: message,
-      courseId: courseId,
-      sentAt: new Date(),
-      type: 'individual',
-      read: false
-    });
-
-    // Add notification
-    const notificationsRef = collection(db, 'notifications');
-    await addDoc(notificationsRef, {
-      userId: student.userId,
-      title: 'New Message from Instructor',
-      message: message.substring(0, 100) + (message.length > 100 ? '...' : ''),
-      courseId: courseId,
-      createdAt: new Date(),
-      read: false,
-      type: 'message'
-    });
-
-    console.log('Message sent to student:', student.name);
-  } catch (error) {
-    console.error('Error sending message to student:', error);
-    throw error;
-  }
-}
-
-async function sendMessageToAllStudents(courseId: string, students: IStudent[], message: string) {
-  try {
-    const batch = writeBatch(db);
-    
-    // Create individual messages for each student
-    students.forEach((student) => {
-      // Add message
-      const messageRef = doc(collection(db, 'messages'));
-      batch.set(messageRef, {
-        recipientId: student.userId,
-        recipientName: student.name,
-        recipientEmail: student.email,
-        message: message,
-        courseId: courseId,
-        sentAt: new Date(),
-        type: 'broadcast',
-        read: false
-      });
-
-      // Add notification
-      const notificationRef = doc(collection(db, 'notifications'));
-      batch.set(notificationRef, {
-        userId: student.userId,
-        title: 'New Message from Instructor',
-        message: message.substring(0, 100) + (message.length > 100 ? '...' : ''),
-        courseId: courseId,
-        createdAt: new Date(),
-        read: false,
-        type: 'message'
-      });
-    });
-
-    await batch.commit();
-    console.log(`Message sent to ${students.length} students`);
-  } catch (error) {
-    console.error('Error sending message to all students:', error);
-    throw error;
-  }
-}
-
-export default QuickAction;
+export default QuickAction

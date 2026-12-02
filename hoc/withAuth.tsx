@@ -1,24 +1,30 @@
-import { useRouter } from "next/navigation";
-import { useAuth } from "@/context/AuthContext";
-import { useEffect } from "react";
+'use client'
 
-const withAuth = (WrappedComponent: React.ComponentType) => {
-  return (props: any) => {
-    const { user, loading } = useAuth();
-    const router = useRouter();
+import { useEffect } from 'react'
+import type { ComponentType } from 'react'
+import { useRouter } from 'next/navigation'
+import { useAuth } from '@/context/AuthContext'
+import { PageLoader } from '@/components/ui/loader'
+
+const SIGN_IN = '/signin/email'
+
+// Wraps a page or component so it only renders for a signed-in user
+export default function withAuth<P extends object>(WrappedComponent: ComponentType<P>) {
+  // A named component, so React's hooks rules (and the dev tools) treat it as one
+  function WithAuth(props: P) {
+    const { user, loading } = useAuth()
+    const router = useRouter()
 
     useEffect(() => {
-      if (!loading && !user) {
-        router.push("/auth/signin/email");
-      }
-    }, [user, loading, router]);
+      if (!loading && !user) router.replace(SIGN_IN)
+    }, [user, loading, router])
 
-    if (loading || !user) {
-      return <p>Loading...</p>;
-    }
+    if (loading || !user) return <PageLoader />
 
-    return <WrappedComponent {...props} />;
-  };
-};
+    return <WrappedComponent {...props} />
+  }
 
-export default withAuth;
+  WithAuth.displayName = `withAuth(${WrappedComponent.displayName || WrappedComponent.name || 'Component'})`
+  return WithAuth
+}
+

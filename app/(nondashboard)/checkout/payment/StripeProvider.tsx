@@ -3,12 +3,12 @@
 import React, { useEffect, useState } from "react";
 import { Elements } from "@stripe/react-stripe-js";
 import { Appearance, loadStripe, StripeElementsOptions } from "@stripe/stripe-js";
-import { createStripePaymentIntentMutation } from "@/actions/stripe-actions"; // ✅ import server action
-import  useCurrentCourse  from "@/hooks/courses/useCurrentCourse";
+import useCurrentCourse from "@/hooks/courses/useCurrentCourse";
 import Loading from "@/components/Loading";
+import { Button } from "@/components/ui/button";
 
 if (!process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY) {
-  throw new Error("NEXT_PUBLIC_STRIPE_PUBLIC_KEY is not set");
+  throw new Error("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY is not set");
 }
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
@@ -29,30 +29,58 @@ const appearance: Appearance = {
 };
 
 const StripeProvider = ({ children }: { children: React.ReactNode }) => {
-  const [clientSecret, setClientSecret] = useState<string>("");
-  const { course } = useCurrentCourse();
+  const [clientSecret, setClientSecret] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const { courseId, course } = useCurrentCourse();
+  const hasCourse = Boolean(course);
 
   useEffect(() => {
-    if (!course) return;
+    if (!courseId || !hasCourse) return;
 
-    const fetchPaymentIntent = async () => {
+    const controller = new AbortController();
+    setError(null);
+
+    (async () => {
       try {
-        const result = await createStripePaymentIntentMutation(course.price ?? 5000); // ✅ server action call
-        setClientSecret(result.data.clientSecret as any);
-      } catch (error) {
-        console.error("Failed to create payment intent:", error);
+        // Only the course id is sent. The server looks up the price.
+        const res = await fetch("/api/payments/intent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ courseId }),
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.clientSecret) {
+          console.error("Payment intent request failed:", res.status, data);
+          throw new Error(data.error || `Failed to start payment (${res.status})`);
+        }
+        setClientSecret(data.clientSecret);
+      } catch (err) {
+        if ((err as Error).name === "AbortError") return;
+        console.error("Failed to create payment intent:", err);
+        setError(err instanceof Error ? err.message : "Failed to start payment");
       }
-    };
+    })();
 
-    fetchPaymentIntent();
-  }, [course]);
+    return () => controller.abort();
+    // Depend on the id, not the course object, so the intent isn't recreated on every refetch.
+  }, [courseId, hasCourse, attempt]);
 
-  const options: StripeElementsOptions = {
-    clientSecret,
-    appearance,
-  };
+  if (error) {
+    return (
+      <div role="alert" className="flex min-h-[40vh] flex-col items-center justify-center gap-4 px-4 text-center">
+        <p className="text-sm text-muted-foreground">{error}</p>
+        <Button type="button" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   if (!clientSecret) return <Loading />;
+
+  const options: StripeElementsOptions = { clientSecret, appearance };
 
   return (
     <Elements stripe={stripePromise} options={options} key={clientSecret}>
@@ -62,4 +90,5 @@ const StripeProvider = ({ children }: { children: React.ReactNode }) => {
 };
 
 export default StripeProvider;
+
 

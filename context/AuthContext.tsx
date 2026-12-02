@@ -1,709 +1,268 @@
 'use client'
-import { createContext, useContext, useEffect, useState, useRef } from 'react'
-import { onAuthStateChanged, User } from 'firebase/auth'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
-import { auth, db } from '@/lib/firebase-services/firebaseConfig'
-import { doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore'
-import { IAdminUser, IInstructorUser, IStudentUser, IUser } from '@/types/user'
-// import { IUser } from '@/types/user'
+import type { IUser } from '@/types/user'
 
 interface AuthContextType {
-  // Separate Firebase User from custom user data
-  firebaseUser: User | null
-  userData: IStudentUser|IInstructorUser|IAdminUser
+  userData: IUser | null
+  user: IUser | null // alias of userData, kept for backward compatibility
   username: string | null
   isSignedIn: boolean
   isVerified: boolean
+  isActive: boolean
   userType: string | null
   createdAt: string | null
   lastLoggedIn: string | null
-  publicMetadata:any|null
+  // publicMetadata: any | null
   loading: boolean
   photoURL: string | null
   name: string | null
   phone: string | null
+  // country: string | null
+  // cityState: string | null
+  // postalCode: string | null
+  // bio: string | null
   setPhone: React.Dispatch<React.SetStateAction<string | null>>
-  country: string | null
-  cityState: string | null
-  postalCode: string | null
-  setPostalCode: React.Dispatch<React.SetStateAction<string | null>>
-  bio: string | null
-  setBio: React.Dispatch<React.SetStateAction<string | null>>
-  signOut: () => Promise<void>
-  setCityState: React.Dispatch<React.SetStateAction<string | null>>
-  setCountry: React.Dispatch<React.SetStateAction<string | null>>
+  // setPostalCode: React.Dispatch<React.SetStateAction<string | null>>
+  // setBio: React.Dispatch<React.SetStateAction<string | null>>
+  // setCityState: React.Dispatch<React.SetStateAction<string | null>>
+  // setCountry: React.Dispatch<React.SetStateAction<string | null>>
   setPhotoURL: React.Dispatch<React.SetStateAction<string | null>>
-  setFirebaseUser: React.Dispatch<React.SetStateAction<User | null>>
   setUserType: React.Dispatch<React.SetStateAction<string | null>>
   setName: React.Dispatch<React.SetStateAction<string | null>>
   setUsername: React.Dispatch<React.SetStateAction<string | null>>
-  // Computed property for backward compatibility
-  user: User | IUser | null
-  isActive: boolean
-  // NEW: Add updateUser function
+  signOut: (redirectTo?: string) => Promise<void>
   updateUser: (updatedUser: IUser) => void
   refreshUserData: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  // Separate Firebase User from custom user data
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null)
-  const [userData, setUserData] = useState<IUser | null>(null)
+const PUBLIC_ROUTES = ['/signin', '/signup', '/forgot-password', '/', '/landing']
+const UNVERIFIED_ALLOWED_ROUTES = ['/emailverify']
+const INACTIVE_ALLOWED_ROUTES = ['/inactive']
+const STATUS_POLL_MS = 15_000
+const VERIFY_POLL_MS = 3_000
 
+// Segment-aware match: '/' only matches the root, '/signin' matches '/signin' and '/signin/...'
+const matches = (routes: string[], pathname: string) =>
+  routes.some((r) => pathname === r || (r !== '/' && pathname.startsWith(r + '/')))
+
+function dashboardFor(type: string | null | undefined) {
+  if (type === 'admin') return '/admin/dashboard'
+  if (type === 'instructor') return '/instructor/dashboard'
+  if (type === 'student') return '/student/dashboard'
+  return '/signin'
+}
+
+// Readable cookies for your middleware (same names as before)
+const setCookie = (name: string, value: string) => {
+  if (typeof document !== 'undefined') document.cookie = `${name}=${value}; path=/; max-age=3600`
+}
+const clearCookie = (name: string) => {
+  if (typeof document !== 'undefined') document.cookie = `${name}=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT`
+}
+const COOKIES = ['token', 'userType', 'emailVerified', 'isActive', 'hasSignedIn']
+
+export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const [userData, setUserData] = useState<IUser | null>(null)
   const [photoURL, setPhotoURL] = useState<string | null>(null)
   const [userType, setUserType] = useState<string | null>(null)
   const [createdAt, setCreatedAt] = useState<string | null>(null)
   const [lastLoggedIn, setLastLoggedIn] = useState<string | null>(null)
   const [phone, setPhone] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [isVerified, setIsVerified] = useState<boolean>(false)
-  const [isSignedIn, setIsSignedIn] = useState<boolean>(false)
   const [name, setName] = useState<string | null>(null)
-  const [bio, setBio] = useState<string | null>(null)
+  // const [bio, setBio] = useState<string | null>(null)
   const [username, setUsername] = useState<string | null>(null)
-  const [country, setCountry] = useState<string | null>(null)
-  const [postalCode, setPostalCode] = useState<string | null>(null)
-  const [cityState, setCityState] = useState<string | null>(null)
+  // const [country, setCountry] = useState<string | null>(null)
+  // const [postalCode, setPostalCode] = useState<string | null>(null)
+  // const [cityState, setCityState] = useState<string | null>(null)
+  const [isVerified, setIsVerified] = useState(false)
+  const [isActive, setIsActive] = useState(true)
+  const [loading, setLoading] = useState(true)
   const [initialized, setInitialized] = useState(false)
-  const [isActive, setIsActive] = useState<boolean>(true)
 
   const router = useRouter()
   const pathname = usePathname()
-  const redirectTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  // Define routes that don't require authentication or verification
-  const publicRoutes = [
-    '/signin',
-    '/signin/email',
-    '/signup',
-    '/signup/email',
-    '/forgot-password',
-    '/',
-    '/landing'
-  ]
-
-  // Routes that require authentication but not email verification
-  const unverifiedAllowedRoutes = [
-    '/emailverify'
-  ]
-
-  // Routes that inactive users can access
-  const inactiveAllowedRoutes = [
-    '/inactive'
-  ]
-
-  const isPublicRoute = publicRoutes.some(route => pathname.startsWith(route))
-  const isUnverifiedAllowedRoute = unverifiedAllowedRoutes.some(route => pathname.startsWith(route))
-  const isInactiveAllowedRoute = inactiveAllowedRoutes.some(route => pathname.startsWith(route))
-
-  console.log('AuthProvider - Current pathname:', pathname)
-  console.log('AuthProvider - Username:', username)
-  console.log('AuthProvider - Initialized:', initialized)
-  console.log('AuthProvider - Loading:', loading)
-  console.log('AuthProvider - IsActive:', isActive)
-
-  // Helper function to update individual state values from userData
-  const updateStateFromUserData = (userData: IUser) => {
-    setUserData(userData)
-    setUserType(userData?.publicMetadata?.userType || null)
-    setBio(userData?.publicMetadata?.bio || userData?.unsafeMetadata?.bio || null)
-    setCreatedAt(userData?.createdAt || null)
-    setLastLoggedIn(userData?.lastLoggedIn || null)
-    setPhone(userData?.publicMetadata?.phone || null)
-    setPhotoURL(userData?.photoURL || null)
-    setName(userData?.name || userData?.displayName || null)
-    setUsername(userData?.username || null)
-    setCountry(userData?.publicMetadata?.country || null)
-    setCityState(userData?.publicMetadata?.cityState || null)
-    setPostalCode(userData?.publicMetadata?.postalCode || null)
-    setIsActive(userData?.isActive === true)
-
-    // Update cookies
-    updateCookieImmediately('userType', userData?.publicMetadata?.userType || '')
-    updateCookieImmediately('isActive', (userData?.isActive === true).toString())
-  }
-
-  // NEW: updateUser function
-  const updateUser = (updatedUser: IUser) => {
-    console.log('AuthProvider - updateUser called with:', updatedUser?.publicMetadata?.userType)
-    updateStateFromUserData(updatedUser)
-  }
-
-  // NEW: refreshUserData function to fetch fresh data from Firestore
-  const refreshUserData = async () => {
-    if (!firebaseUser?.uid) {
-      console.log('AuthProvider - No firebase user to refresh')
-      return
-    }
-
-    try {
-      console.log('AuthProvider - Refreshing user data from Firestore')
-      const userDocRef = doc(db, 'users', firebaseUser.uid)
-      const userDoc = await getDoc(userDocRef)
-
-      if (userDoc.exists()) {
-        const freshUserData = userDoc.data() as IUser
-        console.log('AuthProvider - Fresh user data fetched:', freshUserData?.publicMetadata?.userType)
-        updateStateFromUserData(freshUserData)
-      } else {
-        console.log('AuthProvider - User document not found during refresh')
-      }
-    } catch (error) {
-      console.error('AuthProvider - Error refreshing user data:', error)
-    }
-  }
-
-  // Helper function to update cookies immediately
-  const updateCookieImmediately = (name: string, value: string) => {
-    if (typeof document !== 'undefined') {
-      document.cookie = `${name}=${value}; path=/; max-age=3600`
-      console.log(`Cookie updated: ${name}=${value}`)
-    }
-  }
-
-  // Helper function to clear cookies
-  const clearCookie = (name: string) => {
-    if (typeof document !== 'undefined') {
-      document.cookie = `${name}=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT`
-    }
-  }
-
-  // Sign out function
-  const signOut = async () => {
-    try {
-      const currentPath = pathname
-
-      // Clear cookies first
-      clearCookie('token')
-      clearCookie('userType')
-      clearCookie('emailVerified')
-      clearCookie('isActive')
-      clearCookie('hasSignedIn')
-
-      // Sign out from Firebase
-      await auth.signOut()
-
-      // Clear state
-      setFirebaseUser(null)
-      setUserData(null)
-      setUserType(null)
-      setPhotoURL(null)
-      setName(null)
-      setCreatedAt(null)
-      setLastLoggedIn(null)
-      setBio(null)
-      setPhone(null)
-      setIsVerified(false)
-      setUsername(null)
-      setCountry(null)
-      setPostalCode(null)
-      setCityState(null)
-      setIsSignedIn(false)
-      setIsActive(true)
-
-      // Navigate based on current route
-      if (currentPath.startsWith('/admin')) {
-        router.push('/signin/admin')
-      } else {
-        router.push('/signin/email')
-      }
-    } catch (error) {
-      console.error('Error signing out:', error)
-    }
-  }
-
-  // Clear any pending redirects when component unmounts
-  useEffect(() => {
-    return () => {
-      if (redirectTimeoutRef.current) {
-        clearTimeout(redirectTimeoutRef.current)
-      }
-    }
+  const clearUserState = useCallback(() => {
+    setUserData(null)
+    setUserType(null)
+    setPhotoURL(null)
+    setName(null)
+    // setBio(null)
+    setCreatedAt(null)
+    setLastLoggedIn(null)
+    setPhone(null)
+    setUsername(null)
+    // setCountry(null)
+    // setCityState(null)
+    // setPostalCode(null)
+    setIsVerified(false)
+    setIsActive(true)
+    COOKIES.forEach(clearCookie)
   }, [])
 
-  useEffect(() => {
-    console.log('AuthProvider - Setting up auth listener')
+  const applyUser = useCallback((u: IUser) => {
+    const type = u?.userType || null
+    const active = type === 'admin' ? true : u?.isActive === true // admins are never locked out
+    const verified = u?.isEmailVerified === true
 
-    // Initialize Firebase listener
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-      console.log('AuthProvider - Auth state changed:', currentUser?.uid || 'null')
+    setUserData(u)
+    setUserType(type)
+    // setBio(u?.publicMetadata?.bio || u?.unsafeMetadata?.bio || null)
+    setCreatedAt(u?.createdAt || null)
+    setLastLoggedIn(u?.lastLoggedIn || null)
+    setPhone(u?.phone || null)
+    setPhotoURL(u?.photoURL || null)
+    setName(u?.name || null)
+    setUsername(u?.username || null)
+    // setCountry(u?.publicMetadata?.country || null)
+    // setCityState(u?.publicMetadata?.cityState || null)
+    // setPostalCode(u?.publicMetadata?.postalCode || null)
+    setIsVerified(verified)
+    setIsActive(active)
 
-      // Cancel any pending redirects
-      if (redirectTimeoutRef.current) {
-        clearTimeout(redirectTimeoutRef.current)
-        redirectTimeoutRef.current = null
-      }
+    setCookie('userType', type || '')
+    setCookie('isActive', String(active))
+    setCookie('emailVerified', String(verified))
+    if (verified) setCookie('hasSignedIn', 'true')
+  }, [])
 
-      setLoading(true)
-      let userIsActive = false
-
-      setFirebaseUser(currentUser)
-      setIsSignedIn(!!currentUser)
-
-      if (currentUser) {
-        console.log('AuthProvider - Processing user:', currentUser.uid)
-
-        try {
-          // Reload user to get latest verification status
-          await currentUser.reload()
-          console.log('AuthProvider - User reloaded, email verified:', currentUser.emailVerified)
-
-          const token = await currentUser.getIdToken(true)
-          updateCookieImmediately('token', token)
-
-          const userDocRef = doc(db, 'users', currentUser.uid)
-          const userDoc = await getDoc(userDocRef)
-
-          if (userDoc.exists()) {
-            const userData = userDoc.data() as IUser
-            console.log('AuthProvider - User data:', userData?.publicMetadata?.userType)
-
-            // Use the new helper function to update all state
-            updateStateFromUserData(userData)
-
-            userIsActive = userData?.isActive === true
-
-            // Use Firebase email verification status
-            const emailVerified = currentUser.emailVerified
-            setIsVerified(emailVerified)
-
-            // Set cookies for middleware immediately
-            updateCookieImmediately('emailVerified', emailVerified.toString())
-            if (emailVerified) {
-              updateCookieImmediately('hasSignedIn', 'true')
-            }
-
-            // Update Firestore if email is verified but not reflected in database
-            if (emailVerified && !userData?.isEmailVerified) {
-              await updateDoc(userDocRef, { isEmailVerified: true })
-              console.log('AuthProvider - User verification status updated in Firestore')
-            }
-
-            // 🛡️ ADMIN SPECIAL HANDLING - Admins bypass ALL checks
-            if (userData?.publicMetadata?.userType === 'admin') {
-              console.log('🛡️ AuthProvider - Admin user detected, bypassing all redirect logic')
-              // Force admin to always be "active" in cookies and state for consistency
-              updateCookieImmediately('isActive', 'true')
-              setIsActive(true) // Override database value for admins
-
-              // If admin is on inactive page, redirect to dashboard
-              if (pathname === '/inactive') {
-                console.log('🛡️ Admin on inactive page, redirecting to dashboard')
-                router.replace('/admin/dashboard')
-              }
-
-              setLoading(false)
-              return // Exit early for admins
-            }
-
-            // 🚨 SPECIAL HANDLING FOR INACTIVE PAGE
-            if (pathname === '/inactive') {
-              console.log('🔒 User is on inactive page, checking if they should be here...')
-
-              // If user is on inactive page but is actually active, redirect to dashboard
-              if (userIsActive && emailVerified && isSignedIn) {
-                console.log('🔒 Active user on inactive page, redirecting to dashboard')
-                redirectTimeoutRef.current = setTimeout(() => {
-                  if (userData?.publicMetadata?.userType === 'instructor') {
-                    router.push('/instructor/dashboard')
-                  } else if (userData?.publicMetadata?.userType === 'student') {
-                    router.push('/student/dashboard')
-                  } else {
-                    router.push('/signin/email')
-                  }
-                }, 100)
-              } else {
-                console.log('🔒 Inactive user on inactive page, allowing access')
-              }
-
-              setLoading(false)
-              return // Exit early for inactive page handling
-            }
-
-            // INACTIVE USER HANDLING - Check this FIRST before other redirects
-            // BUT SKIP FOR ADMIN ROUTES TO PREVENT ADMIN LOCKOUT
-            if (!userIsActive && userData?.publicMetadata?.userType !== 'admin') {
-              console.log('AuthProvider - Non-admin user is inactive, checking route access...')
-
-              // If user is inactive and not on inactive page, redirect to inactive page
-              if (!isInactiveAllowedRoute) {
-                console.log('AuthProvider - Redirecting inactive user to /inactive')
-                // Force immediate redirect without timeout
-                router.replace('/inactive')
-                setLoading(false)
-                return
-              }
-
-              // If inactive user is already on inactive page, allow them to stay
-              if (isInactiveAllowedRoute) {
-                console.log('AuthProvider - Inactive user on inactive page, allowing access')
-                setLoading(false)
-                return
-              }
-            }
-
-            // EMAIL VERIFICATION ENFORCEMENT LOGIC (only for active users)
-            if (userIsActive) {
-              console.log('AuthProvider - Checking verification enforcement for active user...')
-
-              // If user is not verified and trying to access protected routes
-              if (!emailVerified && !isPublicRoute && !isUnverifiedAllowedRoute) {
-                console.log('AuthProvider - Redirecting unverified user to email verification')
-                redirectTimeoutRef.current = setTimeout(() => {
-                  router.push('/emailverify')
-                }, 100)
-                setLoading(false)
-                return
-              }
-
-              // If user is verified and on verification page, redirect to appropriate dashboard
-              if (emailVerified && pathname === '/emailverify') {
-                console.log('AuthProvider - Verified user on verification page, redirecting to dashboard')
-                redirectTimeoutRef.current = setTimeout(() => {
-                  if (userData?.publicMetadata?.userType === 'instructor') {
-                    router.push('/instructor/dashboard')
-                  } else if (userData?.publicMetadata?.userType === 'student') {
-                    router.push('/student/dashboard')
-                  }
-                }, 100)
-                setLoading(false)
-                return
-              }
-
-              // Existing dashboard redirect logic for signin/signup pages
-              if ((pathname === '/signin/email' || pathname === '/signup/email') && emailVerified) {
-                console.log('AuthProvider - Redirecting from signin/signup to dashboard')
-                redirectTimeoutRef.current = setTimeout(() => {
-                  if (userData?.publicMetadata?.userType === 'instructor') {
-                    router.push('/instructor/dashboard')
-                  } else if (userData?.publicMetadata?.userType === 'student') {
-                    router.push('/student/dashboard')
-                  }
-                }, 100)
-              }
-            }
-          } else {
-            console.log('AuthProvider - User document does not exist in Firestore')
-            setUserData(null)
-          }
-
-        } catch (error) {
-          console.error('AuthProvider - Error processing user:', error)
-        }
-
-      } else {
-        // No user signed in
-        console.log('AuthProvider - No user signed in')
-
-        // Clear user data and cookies
-        setUserData(null)
-        setUserType(null)
-        setPhotoURL(null)
-        setName(null)
-        setBio(null)
-        setCreatedAt(null)
-        setPhone(null)
-        setIsVerified(false)
-        setUsername(null)
-        setCountry(null)
-        setCityState(null)
-        setIsActive(true)
-
-        // Clear cookies
-        clearCookie('token')
-        clearCookie('userType')
-        clearCookie('emailVerified')
-        clearCookie('isActive')
-        clearCookie('hasSignedIn')
-
-        // Only redirect if not already on a public route
-        if (!isPublicRoute && !isInactiveAllowedRoute) {
-          console.log('AuthProvider - No user, redirecting to signin from:', pathname)
-
-          // Special handling for emailverify route after signout
-          if (pathname === '/emailverify') {
-            console.log('AuthProvider - User signed out from emailverify, redirecting to signin')
-            router.push('/signin/email')
-          } else if (pathname.startsWith('/admin')) {
-            console.log('AuthProvider - User signed out from admin route, redirecting to admin signin')
-            router.push('/signin/admin')
-          } else {
-            redirectTimeoutRef.current = setTimeout(() => {
-              router.push('/signin/email')
-            }, 100)
-          }
-        }
-      }
-
-      setLoading(false)
-      setInitialized(true) // Mark as initialized after first auth check
-    })
-
-    return () => {
-      unsubscribe()
-      if (redirectTimeoutRef.current) {
-        clearTimeout(redirectTimeoutRef.current)
-      }
-    }
-  }, [router, pathname, isPublicRoute, isUnverifiedAllowedRoute, isInactiveAllowedRoute])
-
-  // 🚨 BACKUP MECHANISM: Watch isActive state changes and force redirect
-  useEffect(() => {
-    if (!firebaseUser?.uid || loading || !initialized) return
-
-    // ADMIN PROTECTION - Never redirect admins
-    if (userType === 'admin') {
-      console.log('🛡️ BACKUP MECHANISM - Admin detected, skipping inactive checks')
-      return
-    }
-
-    // If user becomes inactive and is not on allowed routes, force redirect
-    if (!isActive && !isInactiveAllowedRoute && !isPublicRoute) {
-      console.log('🔄 BACKUP REDIRECT - isActive state changed to false, forcing redirect')
-      if (typeof window !== 'undefined') {
-        window.location.href = '/inactive'
-      }
-      return
-    }
-
-    // If user becomes active and is on inactive page, force redirect to dashboard
-    if (isActive && pathname === '/inactive' && userType) {
-      console.log('🔄 BACKUP REDIRECT - isActive state changed to true, forcing dashboard redirect')
-      let dashboardUrl = '/signin/email'
-      if (userType === 'admin') {
-        dashboardUrl = '/admin/dashboard'
-      } else if (userType === 'instructor') {
-        dashboardUrl = '/instructor/dashboard'
-      } else if (userType === 'student') {
-        dashboardUrl = '/student/dashboard'
-      }
-      if (typeof window !== 'undefined') {
-        window.location.href = dashboardUrl
-      }
-      return
-    }
-  }, [isActive, pathname, firebaseUser, loading, isInactiveAllowedRoute, isPublicRoute, userType, initialized])
-
-  // 🚨 VISIBILITY CHANGE HANDLER: Check status when user returns to tab
-  useEffect(() => {
-    if (!firebaseUser?.uid || !initialized) return
-
-    const handleVisibilityChange = async () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'visible' && firebaseUser) {
-        console.log('🔍 Page became visible, checking user status...')
-
-        // Skip visibility checks for admins
-        if (userType === 'admin') {
-          console.log('🛡️ VISIBILITY CHECK - Admin detected, skipping status check')
-          return
-        }
-
-        try {
-          const userDocRef = doc(db, 'users', firebaseUser.uid)
-          const userDoc = await getDoc(userDocRef)
-
-          if (userDoc.exists()) {
-            const userData = userDoc.data()
-            const currentIsActive = userData?.isActive === true
-
-            console.log('🔍 Current isActive from DB:', currentIsActive)
-            console.log('🔍 Current isActive from state:', isActive)
-
-            if (currentIsActive !== isActive) {
-              console.log('🔍 Status mismatch detected, updating...')
-              setIsActive(currentIsActive)
-              updateCookieImmediately('isActive', currentIsActive.toString())
-
-              // Force redirect if needed (non-admins only)
-              if (!currentIsActive && pathname !== '/inactive') {
-                console.log('🔍 Forcing redirect to inactive page')
-                if (typeof window !== 'undefined') {
-                  window.location.href = '/inactive'
-                }
-              } else if (currentIsActive && pathname === '/inactive') {
-                console.log('🔍 Forcing redirect to dashboard')
-                const userType = userData?.publicMetadata?.userType
-                let dashboardUrl = '/signin/email'
-                if (userType === 'admin') {
-                  dashboardUrl = '/admin/dashboard'
-                } else if (userType === 'instructor') {
-                  dashboardUrl = '/instructor/dashboard'
-                } else if (userType === 'student') {
-                  dashboardUrl = '/student/dashboard'
-                }
-                if (typeof window !== 'undefined') {
-                  window.location.href = dashboardUrl
-                }
-              }
-            }
-          }
-        } catch (error) {
-          console.error('🔍 Error checking user status on visibility change:', error)
-        }
-      }
-    }
-
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibilityChange)
-
-      return () => {
-        document.removeEventListener('visibilitychange', handleVisibilityChange)
-      }
-    }
-  }, [firebaseUser, isActive, pathname, userType, initialized])
-
-  // Real-time user data updates + Email verification checking
-  useEffect(() => {
-    if (!firebaseUser?.uid || !initialized) return
-
-    const unsub = onSnapshot(doc(db, 'users', firebaseUser.uid), async (docSnap) => {
-      const data = docSnap.data()
-
-      if (!data) return
-
-      const newIsActive = data?.isActive === true
-      const currentUserType = data?.publicMetadata?.userType
-
-      console.log('🔥 REAL-TIME UPDATE - isActive changed from', isActive, 'to', newIsActive)
-
-      // Update the full user data with the new snapshot
-      updateStateFromUserData(data as IUser)
-
-      // 🛡️ ADMIN PROTECTION - Never redirect admins, just update state silently
-      if (currentUserType === 'admin') {
-        console.log('🛡️ ADMIN PROTECTION - Admin user detected, updating state silently without redirects')
-        setIsActive(true) // Always keep admin as active in state
-        updateCookieImmediately('isActive', 'true') // Always keep admin cookie as active
-
-        // If admin somehow ends up on inactive page, redirect them
-        if (pathname === '/inactive') {
-          console.log('🛡️ Admin on inactive page, redirecting to dashboard')
-          if (typeof window !== 'undefined') {
-            window.location.href = '/admin/dashboard'
-          }
-        }
-        return // Exit early, no other redirects for admins
-      }
-
-      // 🚨 SPECIAL HANDLING IF USER IS ON INACTIVE PAGE
-      if (pathname === '/inactive') {
-        console.log('🔒 User is on inactive page during real-time update')
-
-        // If user became active while on inactive page, redirect to dashboard
-        if (newIsActive) {
-          console.log('🔒 User became active while on inactive page, redirecting to dashboard')
-          let dashboardUrl = '/signin/email' // fallback
-          if (currentUserType === 'instructor') {
-            dashboardUrl = '/instructor/dashboard'
-          } else if (currentUserType === 'student') {
-            dashboardUrl = '/student/dashboard'
-          }
-
-          console.log('🔒 Redirecting to:', dashboardUrl)
-          if (typeof window !== 'undefined') {
-            window.location.href = dashboardUrl
-          }
-        } else {
-          console.log('🔒 User is still inactive, staying on inactive page')
-        }
-        return // Exit early for inactive page
-      }
-
-      // IMMEDIATE REDIRECT FOR INACTIVE USERS - NON-ADMINS ONLY
-      if (!newIsActive) {
-        console.log('🚨 IMMEDIATE INACTIVE REDIRECT - Non-admin user became inactive, forcing redirect to /inactive')
-
-        // Clear any pending timeouts
-        if (redirectTimeoutRef.current) {
-          clearTimeout(redirectTimeoutRef.current)
-          redirectTimeoutRef.current = null
-        }
-
-        // Force immediate redirect - no checks, no conditions
-        if (typeof window !== 'undefined') {
-          window.location.href = '/inactive'
-        }
+  // Fetch the current user from the session cookie
+  const loadUser = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' })
+      if (res.status === 401) {
+        clearUserState()
         return
       }
+      if (!res.ok) return // transient server error: keep current state
+      const { user } = await res.json()
+      if (user) applyUser(user as IUser)
+    } catch (error) {
+      console.error('AuthProvider - failed to load user:', error) // offline: keep current state
+    }
+  }, [applyUser, clearUserState])
 
-      console.log('✅ Real-time update processed - no redirect needed')
-    })
+  const updateUser = useCallback((u: IUser) => applyUser(u), [applyUser])
+  const refreshUserData = useCallback(async () => { await loadUser() }, [loadUser])
 
-    return () => unsub()
-  }, [firebaseUser, pathname, isActive, initialized])
+  const signOut = useCallback(
+    async (redirectTo?: string) => {
+      try {
+        await fetch('/api/auth/signout', { method: 'POST' })
+      } catch (error) {
+        console.error('Error signing out:', error)
+      }
+      clearUserState()
+      router.push(redirectTo ?? '/signin')
+    },
+    [router, clearUserState]
+  )
 
-  // Auto-check email verification status every 3 seconds when on verification page
+  // 1. Initial session check
   useEffect(() => {
-    if (!firebaseUser || pathname !== '/emailverify' || !firebaseUser.uid || !initialized) {
+    loadUser().finally(() => {
+      setLoading(false)
+      setInitialized(true)
+    })
+  }, [loadUser])
+
+  // 2. All routing decisions, in one place
+  useEffect(() => {
+    if (!initialized) return
+
+    const isPublicRoute = matches(PUBLIC_ROUTES, pathname)
+    const isUnverifiedAllowedRoute = matches(UNVERIFIED_ALLOWED_ROUTES, pathname)
+    const isInactiveAllowedRoute = matches(INACTIVE_ALLOWED_ROUTES, pathname)
+    const go = (to: string, replace = false) => {
+      if (to !== pathname) replace ? router.replace(to) : router.push(to)
+    }
+
+    // Signed out
+    if (!userData) {
+      if (!isPublicRoute && !isInactiveAllowedRoute) go('/signin')
       return
     }
 
-    console.log('AuthProvider - Starting auto-verification check for:', firebaseUser.email)
+    // Admins bypass every check
+    if (userType === 'admin') {
+      if (pathname === '/inactive') go('/admin/dashboard', true)
+      return
+    }
 
-    const checkVerification = async () => {
+    // On the inactive page: leave only if the account is active and verified
+    if (pathname === '/inactive') {
+      if (isActive && isVerified) go(dashboardFor(userType), true)
+      return
+    }
+
+    // Inactive accounts are sent to /inactive first
+    if (!isActive) {
+      go('/inactive', true)
+      return
+    }
+
+    // Active accounts: email verification rules
+    if (!isVerified && !isPublicRoute && !isUnverifiedAllowedRoute) {
+      go('/emailverify')
+      return
+    }
+    if (isVerified && (pathname === '/emailverify' || pathname === '/signin' || pathname === '/signup')) {
+      go(dashboardFor(userType))
+    }
+  }, [initialized, userData, userType, isActive, isVerified, pathname, router])
+
+  // 3. Replaces onSnapshot + visibilitychange: re-check status on an interval and on tab focus
+  useEffect(() => {
+    if (!initialized || !userData || userType === 'admin' || pathname === '/emailverify') return
+
+    const refresh = () => {
+      if (document.visibilityState === 'visible') loadUser()
+    }
+    const id = setInterval(refresh, STATUS_POLL_MS)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [initialized, userData, userType, pathname, loadUser])
+
+  // 4. Email verification page: poll until verified, then sign out and send to sign-in (as before)
+  useEffect(() => {
+    if (!initialized || !userData || isVerified || pathname !== '/emailverify') return
+
+    let stopped = false
+    const check = async () => {
       try {
-        console.log('AuthProvider - Checking verification status...')
-
-        // Force reload user from Firebase
-        await firebaseUser.reload()
-
-        const currentVerificationStatus = firebaseUser.emailVerified
-        console.log('AuthProvider - Current verification status:', currentVerificationStatus)
-
-        if (currentVerificationStatus && !isVerified) {
-          console.log('AuthProvider - Email verified! Starting sign out process...')
-
-          try {
-            // Update Firestore first
-            const userDocRef = doc(db, 'users', firebaseUser.uid)
-            await updateDoc(userDocRef, { isEmailVerified: true })
-            console.log('AuthProvider - Firestore updated with verification status')
-
-            // Sign out the user and redirect immediately
-            await auth.signOut()
-            console.log('AuthProvider - User signed out successfully')
-
-            // Force redirect to signin page
-            setTimeout(() => {
-              console.log('AuthProvider - Forcing redirect to signin')
-              router.push('/signin/email')
-            }, 100)
-
-          } catch (signOutError) {
-            console.error('AuthProvider - Error during sign out:', signOutError)
-          }
+        const res = await fetch('/api/auth/me', { cache: 'no-store' })
+        if (!res.ok || stopped) return
+        const { user } = await res.json()
+        if (user?.isEmailVerified && !stopped) {
+          stopped = true
+          await signOut('/signin')
         }
       } catch (error) {
-        console.error('AuthProvider - Auto-check verification error:', error)
+        console.error('AuthProvider - verification check failed:', error)
       }
     }
 
-    // Check immediately when component mounts
-    checkVerification()
-
-    // Then check every 3 seconds
-    const interval = setInterval(checkVerification, 3000)
-
+    check()
+    const id = setInterval(check, VERIFY_POLL_MS)
     return () => {
-      console.log('AuthProvider - Cleaning up verification check interval')
-      clearInterval(interval)
+      stopped = true
+      clearInterval(id)
     }
-  }, [firebaseUser, pathname, isVerified, router, initialized])
+  }, [initialized, userData, isVerified, pathname, signOut])
 
-  // Show loading screen while checking authentication
   if (loading || !initialized) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-900">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-white mx-auto mb-4"></div>
-          <p className="text-white">
-            {!initialized ? 'Initializing...' : 'Loading...'}
-          </p>
-          <p className="text-xs text-gray-400 mt-2">
-            Current route: {pathname}
-          </p>
+          <p className="text-white">{!initialized ? 'Initializing...' : 'Loading...'}</p>
+          <p className="text-xs text-gray-400 mt-2">Current route: {pathname}</p>
         </div>
       </div>
     )
@@ -712,39 +271,36 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   return (
     <AuthContext.Provider
       value={{
-        // Separate Firebase user and custom user data
-        firebaseUser,
         userData,
-        user: userData || firebaseUser, // Prioritize userData for better compatibility
+        user: userData,
         username,
-        isSignedIn,
+        isSignedIn: !!userData,
         isVerified,
+        isActive,
         userType,
+        createdAt,
+        lastLoggedIn,
+        // publicMetadata: userData?.publicMetadata ?? null,
         loading,
-        country,
-        cityState,
         photoURL,
         name,
-        signOut,
-        setCityState,
-        setCountry,
-        postalCode,
-        setPostalCode,
+        phone,
+        // country,
+        // cityState,
+        // postalCode,
+        // bio,
+        setPhone,
+        // setPostalCode,
+        // setBio,
+        // setCityState,
+        // setCountry,
         setPhotoURL,
-        setFirebaseUser,
         setUserType,
         setName,
         setUsername,
-        bio,
-        setBio,
-        phone,
-        setPhone,
-        createdAt,
-        lastLoggedIn,
-        isActive,
-        // NEW: Add the updateUser and refreshUserData functions
+        signOut,
         updateUser,
-        refreshUserData
+        refreshUserData,
       }}
     >
       {children}
@@ -754,9 +310,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
 export const useAuth = () => {
   const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider')
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider')
   return context
 }
-

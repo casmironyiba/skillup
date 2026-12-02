@@ -2,29 +2,23 @@
 import React, { useState } from 'react';
 import {
   User,
-  MapPin,
   Shield,
   AlertTriangle,
   Check,
 } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
-import UserProfileForm from '@/components/UserProfileForm'
-import UserAddressForm from '@/components/UserAddressForm'
 import UserSecurityForm from '@/components/UserSecurityForm'
-import {InstructorProfileForm} from './InstructorProfileForm'
+import  {InstructorProfileForm}  from './InstructorProfileForm'
+
+type Notification = { message: string; type: string }
 
 const ModernUserProfile = () => {
-  const { user: authUser } = useAuth();
-
-  const [user, setUser] = useState(authUser);
   const [activeTab, setActiveTab] = useState('profile');
   const [editMode, setEditMode] = useState({
     profile: false,
-    address: false,
     security: false
   });
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [notification, setNotification] = useState<any>(null);
+  const [notification, setNotification] = useState<Notification | null>(null);
 
   const showNotification = (message: string, type = 'success') => {
     setNotification({ message, type });
@@ -61,12 +55,11 @@ const ModernUserProfile = () => {
     <div className="min-h-screen bg-gray-50">
       {/* Notification */}
       {notification && (
-        <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg flex items-center gap-2 ${ (notification as any).type === 'success'
-          ? 'bg-green-500 text-white'
-          : 'bg-red-500 text-white'
-          }`}>
+        <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg flex items-center gap-2 ${
+          notification.type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'
+        }`}>
           <Check size={16} />
-          {(notification as any).message}
+          {notification.message}
         </div>
       )}
 
@@ -86,12 +79,6 @@ const ModernUserProfile = () => {
             isActive={activeTab === 'profile'}
           />
           <TabButton
-            id="address"
-            label="Address"
-            icon={MapPin}
-            isActive={activeTab === 'address'}
-          />
-          <TabButton
             id="security"
             label="Security"
             icon={Shield}
@@ -99,21 +86,13 @@ const ModernUserProfile = () => {
           />
         </div>
 
-        {/* Content - FIXED: Added props to UserProfileForm */}
+        {/* Content */}
         <div className="min-h-[600px]">
           {activeTab === 'profile' && (
             <InstructorProfileForm
               editMode={editMode}
               setEditMode={setEditMode}
               showNotification={showNotification}
-            />
-          )}
-          {activeTab === 'address' && (
-            <UserAddressForm
-              setUser={setUser}
-              showNotification={showNotification}
-              editMode={editMode}
-              setEditMode={setEditMode}
             />
           )}
           {activeTab === 'security' && (

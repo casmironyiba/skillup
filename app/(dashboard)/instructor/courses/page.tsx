@@ -1,24 +1,14 @@
 // components/InstructorDashboard.tsx
 'use client'
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { 
-  collection, 
-  getDocs, 
-  query, 
-  where, 
-  orderBy,
-  updateDoc,
-  doc
-} from 'firebase/firestore'
-import { db } from '@/lib/firebase-services/firebaseConfig'
 import { useAuth } from '@/context/AuthContext'
-import { 
-  Plus, 
-  BookOpen, 
-  Clock, 
-  Check, 
-  XCircle, 
+import {
+  Plus,
+  BookOpen,
+  Clock,
+  Check,
+  XCircle,
   CheckCircle,
   Eye,
   Edit,
@@ -28,92 +18,86 @@ import {
   DollarSign,
   Users,
   TrendingUp,
-  RefreshCw
+  RefreshCw,
 } from 'lucide-react'
-import { ICourse } from '@/types/course'
+import { ICourse } from '@/types/user'
+import Image from 'next/image'
+
+// The API adds an enrollment count to each course
+type DashboardCourse = ICourse & { enrollmentCount?: number }
 
 const InstructorDashboard = () => {
-  const { user } = useAuth()
-  const [courses, setCourses] = useState<ICourse[]>([])
+  const { user, name } = useAuth()
+  // Stable boolean: `user` changes identity every time AuthProvider polls
+  const isSignedIn = Boolean(user)
+
+  const [courses, setCourses] = useState<DashboardCourse[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [notification, setNotification] = useState<{type: 'success' | 'error' | 'info', message: string} | null>(null)
+  const [notification, setNotification] = useState<{
+    type: 'success' | 'error' | 'info'
+    message: string
+  } | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(false)
 
   // Statistics
+  const enrolledIn = (c: DashboardCourse) => c.enrollmentCount ?? 0
   const totalCourses = courses.length
-  const pendingCourses = courses.filter(course => course.status === 'Pending').length
-  const approvedCourses = courses.filter(course => course.status === 'Approved').length
-  const publishedCourses = courses.filter(course => course.status === 'Published').length
-  const rejectedCourses = courses.filter(course => course.status === 'Rejected').length
+  const pendingCourses = courses.filter((c) => c.status === 'Pending').length
+  const publishedCourses = courses.filter((c) => c.status === 'Published').length
+  const rejectedCourses = courses.filter((c) => c.status === 'Rejected').length
   const totalRevenue = courses
-    .filter(course => course.status === 'Published')
-    .reduce((sum, course) => sum + ((course.enrollments?.length || 0) * (course.price || 0)), 0)
+    .filter((c) => c.status === 'Published')
+    .reduce((sum, c) => sum + enrolledIn(c) * (c.price || 0), 0)
   const totalEnrollments = courses
-    .filter(course => course.status === 'Published')
-    .reduce((sum, course) => sum + (course.enrollments?.length || 0), 0)
+    .filter((c) => c.status === 'Published')
+    .reduce((sum, c) => sum + enrolledIn(c), 0)
 
-  const fetchInstructorCourses = async () => {
-    if (!user) return
+  const showNotification = useCallback(
+    (type: 'success' | 'error' | 'info', message: string) => {
+      setNotification({ type, message })
+      setTimeout(() => setNotification(null), 5000)
+    },
+    []
+  )
 
+  const fetchInstructorCourses = useCallback(async () => {
     try {
       setIsRefreshing(true)
-      const q = query(
-        collection(db, 'courses'),
-        where('instructorId', '==', user.uid)
-        // orderBy('createdAt', 'desc') // Temporarily commented out until index is created
-      )
-      
-      const querySnapshot = await getDocs(q)
-      const fetchedCourses: ICourse[] = querySnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as ICourse[]
-      
-      // Sort courses by createdAt in memory (since we can't use orderBy without index)
-      fetchedCourses.sort((a, b) => {
-        const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt || 0)
-        const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt || 0)
-        return dateB.getTime() - dateA.getTime() // Descending order
-      })
-      
-      setCourses(fetchedCourses)
+      const res = await fetch('/api/instructor/courses', { cache: 'no-store' })
+      if (!res.ok) throw new Error(`Request failed (${res.status})`)
+      const { courses: fetched } = await res.json()
+      setCourses(fetched as DashboardCourse[]) // already sorted newest-first by the server
       setError(null)
-    } catch (error) {
-      console.error('Error fetching instructor courses:', error)
+    } catch (err) {
+      console.error('Error fetching instructor courses:', err)
       setError('Failed to load your courses. Please try again.')
       showNotification('error', 'Failed to load courses')
     } finally {
       setLoading(false)
       setIsRefreshing(false)
     }
-  }
+  }, [showNotification])
 
   const handleResubmitCourse = async (courseId: string) => {
     try {
-      await updateDoc(doc(db, 'courses', courseId), {
-        status: 'Pending',
-        rejectionReason: null,
-        lastUpdatedAt: new Date(),
-        lastUpdatedBy: 'instructor'
+      const res = await fetch(`/api/instructor/courses/${courseId}/resubmit`, {
+        method: 'POST',
       })
-      
-      const updatedCourses = courses.map(course =>
-        course.id === courseId 
-          ? { ...course, status: 'Pending' as const, rejectionReason: undefined }
-          : course
+      if (!res.ok) throw new Error(`Request failed (${res.status})`)
+
+      setCourses((prev) =>
+        prev.map((c) =>
+          c.id === courseId
+            ? { ...c, status: 'Pending' as const, rejectionReason: undefined }
+            : c
+        )
       )
-      setCourses(updatedCourses)
       showNotification('success', 'Course resubmitted for review')
-    } catch (error) {
-      console.error('Error resubmitting course:', error)
+    } catch (err) {
+      console.error('Error resubmitting course:', err)
       showNotification('error', 'Failed to resubmit course')
     }
-  }
-
-  const showNotification = (type: 'success' | 'error' | 'info', message: string) => {
-    setNotification({ type, message })
-    setTimeout(() => setNotification(null), 5000)
   }
 
   const getStatusColor = (status: string) => {
@@ -165,25 +149,22 @@ const InstructorDashboard = () => {
     }
   }
 
-  const formatDate = (timestamp: any) => {
-    if (!timestamp) return 'N/A'
-    try {
-      const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp)
-      return date.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric'
-      })
-    } catch (error) {
-      return 'N/A'
-    }
+  // The API sends ISO date strings, so no Firestore toDate() is needed
+  const formatDate = (value: any) => {
+    if (!value) return 'N/A'
+    const date = new Date(value)
+    return isNaN(date.getTime())
+      ? 'N/A'
+      : date.toLocaleDateString('en-US', {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+        })
   }
 
   useEffect(() => {
-    if (user) {
-      fetchInstructorCourses()
-    }
-  }, [user])
+    if (isSignedIn) fetchInstructorCourses()
+  }, [isSignedIn, fetchInstructorCourses])
 
   if (!user) {
     return (
@@ -212,17 +193,17 @@ const InstructorDashboard = () => {
     <div className="min-h-screen bg-gray-50 p-4 lg:p-6">
       {/* Notification */}
       {notification && (
-        <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg flex items-center gap-3 ${
-          notification.type === 'success' 
-            ? 'bg-green-100 border border-green-200 text-green-800'
-            : notification.type === 'error'
-            ? 'bg-red-100 border border-red-200 text-red-800'
-            : 'bg-blue-100 border border-blue-200 text-blue-800'
-        }`}>
+        <div
+          className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg flex items-center gap-3 ${
+            notification.type === 'success'
+              ? 'bg-green-100 border border-green-200 text-green-800'
+              : notification.type === 'error'
+              ? 'bg-red-100 border border-red-200 text-red-800'
+              : 'bg-blue-100 border border-blue-200 text-blue-800'
+          }`}
+        >
           {notification.type === 'success' ? (
             <CheckCircle className="w-5 h-5" />
-          ) : notification.type === 'error' ? (
-            <AlertCircle className="w-5 h-5" />
           ) : (
             <AlertCircle className="w-5 h-5" />
           )}
@@ -235,11 +216,9 @@ const InstructorDashboard = () => {
         <div className="bg-white rounded-xl shadow-sm p-6">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div>
-              <h1 className="text-3xl font-bold text-gray-900 mb-2">
-                Instructor Dashboard
-              </h1>
+              <h1 className="text-3xl font-bold text-gray-900 mb-2">Instructor Dashboard</h1>
               <p className="text-gray-600">
-                Welcome back, {user.displayName || user.email}! Manage your courses and track their progress.
+                Welcome back, {name || user.email}! Manage your courses and track their progress.
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -343,7 +322,8 @@ const InstructorDashboard = () => {
                   <XCircle className="w-5 h-5 text-red-600 mr-3" />
                   <div>
                     <p className="font-medium text-red-800">
-                      {rejectedCourses} course{rejectedCourses > 1 ? 's' : ''} need{rejectedCourses === 1 ? 's' : ''} attention
+                      {rejectedCourses} course{rejectedCourses > 1 ? 's' : ''} need
+                      {rejectedCourses === 1 ? 's' : ''} attention
                     </p>
                     <p className="text-sm text-red-700">Review feedback and resubmit</p>
                   </div>
@@ -358,7 +338,7 @@ const InstructorDashboard = () => {
           <div className="px-6 py-4 border-b border-gray-200">
             <h2 className="text-lg font-semibold text-gray-900">Your Courses</h2>
           </div>
-          
+
           {error && (
             <div className="p-6 text-center">
               <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-4" />
@@ -396,9 +376,9 @@ const InstructorDashboard = () => {
                     {/* Course Image */}
                     <div className="flex-shrink-0">
                       <div className="w-20 h-20 bg-gray-200 rounded-lg overflow-hidden">
-                        {course.thumbnail ? (
-                          <img
-                            src={course.thumbnail}
+                        {course.thumbnails ? (
+                          <Image
+                            src={course?.thumbnails as any}
                             alt={course.title}
                             className="w-full h-full object-cover"
                           />
@@ -417,30 +397,31 @@ const InstructorDashboard = () => {
                           <h3 className="text-lg font-semibold text-gray-900 truncate">
                             {course.title}
                           </h3>
-                          <p className="text-sm text-gray-600 line-clamp-2">
-                            {course.description}
-                          </p>
+                          <p className="text-sm text-gray-600 line-clamp-2">{course.description}</p>
                         </div>
                         <div className="flex-shrink-0">
-                          <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium border ${getStatusColor(course.status)}`}>
+                          <span
+                            className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium border ${getStatusColor(
+                              course.status
+                            )}`}
+                          >
                             {getStatusIcon(course.status)}
                             {course.status}
                           </span>
                         </div>
                       </div>
-                      
+
                       <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600 mb-3">
                         <div className="flex items-center gap-1">
                           <Calendar className="w-4 h-4" />
                           Created {formatDate(course.createdAt)}
                         </div>
                         <div className="flex items-center gap-1">
-                          <DollarSign className="w-4 h-4" />
-                          ${course.price || 0}
+                          <DollarSign className="w-4 h-4" />${course.price || 0}
                         </div>
                         <div className="flex items-center gap-1">
                           <Users className="w-4 h-4" />
-                          {course.enrollments?.length || 0} students
+                          {enrolledIn(course)} students
                         </div>
                         {course.category && (
                           <div className="px-2 py-1 bg-gray-100 rounded text-xs">
@@ -450,9 +431,7 @@ const InstructorDashboard = () => {
                       </div>
 
                       {/* Status Message */}
-                      <p className="text-sm text-gray-600 mb-3">
-                        {getStatusMessage(course.status)}
-                      </p>
+                      <p className="text-sm text-gray-600 mb-3">{getStatusMessage(course.status)}</p>
 
                       {/* Rejection Reason */}
                       {course.status === 'Rejected' && course.rejectionReason && (
@@ -473,14 +452,20 @@ const InstructorDashboard = () => {
                       <div className="flex items-center gap-2">
                         {course.status === 'Published' && (
                           <Link href={`/courses/${course.id}`}>
-                            <button className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors duration-200" title="View Course">
+                            <button
+                              className="p-2 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors duration-200"
+                              title="View Course"
+                            >
                               <Eye className="w-4 h-4" />
                             </button>
                           </Link>
                         )}
-                        
+
                         <Link href={`/instructor/courses/${course.id}`}>
-                          <button className="p-2 text-gray-600 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors duration-200" title="Edit Course">
+                          <button
+                            className="p-2 text-gray-600 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors duration-200"
+                            title="Edit Course"
+                          >
                             <Edit className="w-4 h-4" />
                           </button>
                         </Link>
@@ -507,4 +492,3 @@ const InstructorDashboard = () => {
 }
 
 export default InstructorDashboard
-

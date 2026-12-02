@@ -1,4 +1,3 @@
-import { getUserEnrolledCoursesServer } from "@/actions/courses/getCoursesQuery"
 import { ICourse } from "@/types/user"
 import { useEffect, useState } from "react"
 
@@ -11,12 +10,9 @@ interface UseUserEnrolledCoursesReturn {
 
 export default function useUserEnrolledCourses(userId?: string): UseUserEnrolledCoursesReturn {
   const [data, setData] = useState<ICourse[] | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(Boolean(userId))
   const [isError, setIsError] = useState(false)
   const [error, setError] = useState<string>()
-  console.log(data)
-
-  console.log('Hook called with userId:', userId)
 
   useEffect(() => {
     if (!userId) {
@@ -27,7 +23,7 @@ export default function useUserEnrolledCourses(userId?: string): UseUserEnrolled
       return
     }
 
-    let isCancelled = false
+    const controller = new AbortController()
 
     const fetchCourses = async () => {
       setIsLoading(true)
@@ -35,29 +31,25 @@ export default function useUserEnrolledCourses(userId?: string): UseUserEnrolled
       setError(undefined)
 
       try {
-        const courses = await getUserEnrolledCoursesServer(userId)
-        console.log(courses)
-        if (!isCancelled) {
-          setData(courses)
-        }
+        // The server identifies the student from the session cookie
+        const res = await fetch('/api/student/enrolled-courses', {
+          cache: 'no-store',
+          signal: controller.signal,
+        })
+        if (!res.ok) throw new Error(`Failed to fetch courses (${res.status})`)
+        const { courses } = await res.json()
+        setData(courses as ICourse[])
       } catch (err) {
-        if (!isCancelled) {
-          setIsError(true)
-          setError(err instanceof Error ? err.message : 'Failed to fetch courses')
-        }
+        if (controller.signal.aborted) return
+        setIsError(true)
+        setError(err instanceof Error ? err.message : 'Failed to fetch courses')
       } finally {
-        if (!isCancelled) {
-          setIsLoading(false)
-        }
+        if (!controller.signal.aborted) setIsLoading(false)
       }
     }
 
     fetchCourses()
-
-    // Cleanup function to prevent state updates on unmounted component
-    return () => {
-      isCancelled = true
-    }
+    return () => controller.abort()
   }, [userId])
 
   return { data, isLoading, isError, error }

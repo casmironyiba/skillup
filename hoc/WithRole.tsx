@@ -1,23 +1,40 @@
-// 'use client'
-import { useAuth } from "@/context/AuthContext";
-import { useRouter } from "next/navigation";
-import { useEffect } from "react";
 
-export const withRole = (allowedRoles: string[]) => (Component: React.FC) => {
-  return () => {
-    const { user, role, loading } = useAuth();
-    const router = useRouter();
+'use client'
 
-    useEffect(() => {
-      if (!loading && (!user || !allowedRoles.includes(role!))) {
-        router.push("/unauthorized");
-      }
-    }, [user, role, loading]);
+import { useEffect } from 'react'
+import type { ComponentType } from 'react'
+import { useRouter } from 'next/navigation'
+import { useAuth } from '@/context/AuthContext'
+import { PageLoader } from '@/components/ui/loader'
+import type { UserRole } from '@/types/user'
 
-    if (loading || !user || !allowedRoles.includes(role!)) {
-      return <p>Loading...</p>;
+const SIGN_IN = '/signin/email'
+const UNAUTHORIZED = '/unauthorized'
+
+// Usage: export default withRole(['admin'])(MyPage)
+export const withRole = (allowedRoles: readonly UserRole[]) =>
+  function wrap<P extends object>(Component: ComponentType<P>) {
+    function WithRole(props: P) {
+      const { user, userType, loading } = useAuth()
+      const router = useRouter()
+
+      const allowed = !!user && !!userType && (allowedRoles as readonly string[]).includes(userType)
+
+      useEffect(() => {
+        if (loading) return
+        if (!user) router.replace(SIGN_IN) // signed out
+        else if (!allowed) router.replace(UNAUTHORIZED) // signed in, wrong role
+      }, [loading, user, allowed, router])
+
+      if (loading || !allowed) return <PageLoader />
+
+      return <Component {...props} />
     }
 
-    return <Component />;
-  };
-};
+    WithRole.displayName = `withRole(${Component.displayName || Component.name || 'Component'})`
+    return WithRole
+  }
+
+export default withRole
+
+

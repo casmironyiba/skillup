@@ -7,20 +7,18 @@ import {
   AlertTriangle,
   Check,
 } from 'lucide-react';
-import { useAuth } from '@/context/AuthContext';
+// import { useAuth } from '@/context/AuthContext';
 // import UserProfileForm from '@/components/UserProfileForm'
 import {AdminProfileForm} from './AdminProfileForm'
-import UserAddressForm from '@/components/UserAddressForm'
 import UserSecurityForm from '@/components/UserSecurityForm'
 
 const ModernUserProfile = () => {
-  const { user: authUser } = useAuth();
+  // const { user: authUser } = useAuth();
 
-  const [user, setUser] = useState(authUser);
+  // const [user, setUser] = useState(authUser);
   const [activeTab, setActiveTab] = useState('profile');
   const [editMode, setEditMode] = useState({
     profile: false,
-    address: false,
     security: false
   });
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -108,18 +106,10 @@ const ModernUserProfile = () => {
               showNotification={showNotification}
             />
           )}
-          {activeTab === 'address' && (
-            <UserAddressForm
-              setUser={setUser}
-              showNotification={showNotification}
-              editMode={editMode}
-              setEditMode={setEditMode}
-            />
-          )}
           {activeTab === 'security' && (
             <UserSecurityForm
               showNotification={showNotification}
-              setShowDeleteModal={setShowDeleteModal}
+              // setShowDeleteModal={setShowDeleteModal}
             />
           )}
         </div>

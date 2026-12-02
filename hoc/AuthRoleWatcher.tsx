@@ -1,41 +1,36 @@
-'use client';
-import { onAuthStateChanged, signOut } from "firebase/auth";
-import { toast } from "react-hot-toast";
-import { onSnapshot, doc } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase-services/firebaseConfig";
-import {useEffect} from "react";
+'use client'
+
+import { useEffect, useRef } from 'react'
+import { toast } from 'react-hot-toast'
+import { useAuth } from '@/context/AuthContext'
 
 export default function AuthRoleWatcher({ children }: { children: React.ReactNode }) {
+  const { userData, userType, signOut } = useAuth()
+  const baseline = useRef<{ id: string; role: string } | null>(null)
+
   useEffect(() => {
-    let unsubscribeSnapshot:any;
-    let initialRole = '';
+    const id = (userData as any)?.id as string | undefined
 
-    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        unsubscribeSnapshot = onSnapshot(doc(db, "users",
-          user.uid), (snapshot) => {
+    // Signed out: forget the baseline so the next sign-in starts fresh
+    if (!id || !userType) {
+      baseline.current = null
+      return
+    }
 
-          if (snapshot.exists()) {
-            const dbUser = snapshot.data();
+    // First role seen for this user (or a different user signed in): record it
+    if (!baseline.current || baseline.current.id !== id) {
+      baseline.current = { id, role: userType }
+      return
+    }
 
-            if (!initialRole) {
-              // set initial role first
-              initialRole = dbUser?.publicMetadata?.userType;
-            } else if (dbUser?.publicMetadata?.userType !== initialRole) {
-              toast.error("Your role has changed. Please sign in again.");
-              signOut(auth);
-              unsubscribeSnapshot?.();
-            }
-          }
-        });
-      }
-    });
+    // Role changed since sign-in: force a fresh sign-in
+    if (baseline.current.role !== userType) {
+      baseline.current = null
+      toast.error('Your role has changed. Please sign in again.')
+      signOut()
+    }
+  }, [userData, userType, signOut])
 
-    return () => {
-      unsubscribeAuth?.();
-      unsubscribeSnapshot?.();
-    };
-  }, []);
-
-  return <>{children}</>;
+  return <>{children}</>
 }
+

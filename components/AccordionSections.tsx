@@ -6,7 +6,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { FileText } from "lucide-react";
-import { IChapter, ISection } from "@/types/course";
+import { IChapter } from "@/models/Course";
+// import { IChapter, ISection } from "@/types/course";
 
 // interface IAccordionSectionsProps {
 //   sections: ISection[]
@@ -21,7 +22,7 @@ const AccordionSections = ({ chapters }: any) => {
     <Accordion type="multiple" className="w-full">
       {chapters?.map((chapter:IChapter) => (
         <AccordionItem
-          key={chapter.id}
+          key={chapter._id as any}
           value={chapter.title}
           className="accordion-section"
         >

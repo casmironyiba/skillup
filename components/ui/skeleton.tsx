@@ -1,19 +1,13 @@
-import { cn } from "@/lib/utils";
+import { cn } from '@/lib/utils'
 
-function Skeleton({
-  className,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) {
+function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn(
-        "animate-pulse rounded-md bg-primary/10",
-        "bg-gray-700",
-        className
-      )}
+      aria-hidden
+      className={cn('animate-pulse rounded-md bg-gray-700 motion-reduce:animate-none', className)}
       {...props}
     />
-  );
+  )
 }
 
-export { Skeleton };
+export { Skeleton }

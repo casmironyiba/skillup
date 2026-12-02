@@ -1,27 +1,39 @@
 'use client'
-import { FC, ChangeEvent } from 'react'
+import { FC, ChangeEvent, useEffect, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { MoveUp, MoveDown, Trash2 } from 'lucide-react'
-import  Checkbox  from '@/components/ui/checkbox'
-import { Select } from '@/components/ui/select'
+import Checkbox from '@/components/ui/checkbox'
 import {
+  Select,
   SelectTrigger,
   SelectContent,
   SelectItem,
-  SelectValue
+  SelectValue,
 } from '@/components/ui/select'
-// import type { IChapter } from '@/hooks/useCourseEditor'
+
+export interface IChapterForm {
+  chapterId?: string
+  title: string
+  type: 'Text' | 'Video' | 'Quiz'
+  content?: string
+  video?: File | string
+  duration?: number
+  preview?: boolean   // was string
+}
+
+
 
 interface ChapterItemProps {
-  chapter: IChapter
+  chapter: IChapterForm
   chapterIndex: number
-  sectionId: string
   moveUp: () => void
   moveDown: () => void
-  onChange: (updatedChapter: IChapter) => void
+  onChange: (updatedChapter: IChapterForm) => void
   onRemove: () => void
+  canMoveUp?: boolean
+  canMoveDown?: boolean
 }
 
 const ChapterItem: FC<ChapterItemProps> = ({
@@ -30,31 +42,52 @@ const ChapterItem: FC<ChapterItemProps> = ({
   moveUp,
   moveDown,
   onChange,
-  onRemove
+  onRemove,
+  canMoveUp = true,
+  canMoveDown = true,
 }) => {
-  const handleInputChange = (field: keyof IChapter, value: any) => {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [fileError, setFileError] = useState('')
+
+  // Preview a newly picked file, or show the saved URL
+  useEffect(() => {
+    if (chapter.video instanceof File) {
+      const url = URL.createObjectURL(chapter.video)
+      setPreviewUrl(url)
+      return () => URL.revokeObjectURL(url)
+    }
+    setPreviewUrl(typeof chapter.video === 'string' ? chapter.video : null)
+  }, [chapter.video])
+
+  const handleInputChange = <K extends keyof IChapterForm>(field: K, value: IChapterForm[K]) => {
     onChange({ ...chapter, [field]: value })
   }
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
-    if (file) {
-      handleInputChange('video', file)
+    if (!file) return
+    if (!file.type.startsWith('video/')) {
+      setFileError('Please choose a video file.')
+      return
     }
+    setFileError('')
+    handleInputChange('video', file)
   }
+
+  const checkboxId = `free-preview-${chapter.chapterId ?? chapterIndex}`
 
   return (
     <div className="border rounded p-4 mb-4 space-y-4">
       <div className="flex justify-between items-center">
         <h3 className="text-md font-medium">Chapter {chapterIndex + 1}</h3>
         <div className="flex items-center gap-2">
-          <Button size="sm" variant="ghost" onClick={moveUp}>
+          <Button type="button" size="sm" variant="ghost" onClick={moveUp} disabled={!canMoveUp} aria-label="Move chapter up">
             <MoveUp className="w-4 h-4" />
           </Button>
-          <Button size="sm" variant="ghost" onClick={moveDown}>
+          <Button type="button" size="sm" variant="ghost" onClick={moveDown} disabled={!canMoveDown} aria-label="Move chapter down">
             <MoveDown className="w-4 h-4" />
           </Button>
-          <Button size="sm" variant="destructive" onClick={onRemove}>
+          <Button type="button" size="sm" variant="destructive" onClick={onRemove} aria-label="Remove chapter">
             <Trash2 className="w-4 h-4" />
           </Button>
         </div>
@@ -83,11 +116,9 @@ const ChapterItem: FC<ChapterItemProps> = ({
 
       {(chapter.type === 'Text' || chapter.type === 'Quiz') && (
         <Textarea
-          value={chapter.content}
+          value={chapter.content ?? ''}
           onChange={(e) => handleInputChange('content', e.target.value)}
-          placeholder={
-            chapter.type === 'Quiz' ? 'Enter quiz instructions...' : 'Content...'
-          }
+          placeholder={chapter.type === 'Quiz' ? 'Enter quiz instructions...' : 'Content...'}
           className="resize-none"
           required
         />
@@ -95,39 +126,39 @@ const ChapterItem: FC<ChapterItemProps> = ({
 
       {chapter.type === 'Video' && (
         <div className="space-y-2">
-          <Input
-            type="file"
-            accept="video/*"
-            onChange={handleFileChange}
-          />
-          {chapter.video && typeof chapter.video === 'string' && (
-            <video controls className="w-full max-h-60 rounded">
-              <source src={chapter.video} type="video/mp4" />
-            </video>
+          <Input type="file" accept="video/*" onChange={handleFileChange} />
+          {fileError && <p className="text-sm text-red-600">{fileError}</p>}
+          {chapter.video instanceof File && (
+            <p className="text-xs text-gray-500">
+              Selected: {chapter.video.name} ({(chapter.video.size / 1024 / 1024).toFixed(1)} MB)
+            </p>
+          )}
+          {previewUrl && (
+            <video key={previewUrl} controls src={previewUrl} className="w-full max-h-60 rounded" />
           )}
         </div>
       )}
 
       <Input
         type="number"
-        value={chapter.duration?.toString() || ''}
-        onChange={(e) => handleInputChange('duration', Number(e.target.value) || 0)}
+        value={chapter.duration ?? ''}
+        onChange={(e) =>
+          handleInputChange(
+            'duration',
+            e.target.value === '' ? undefined : Math.max(0, Number(e.target.value))
+          )
+        }
         placeholder="Duration (in minutes)"
         min="0"
       />
 
       <div className="flex items-center space-x-2">
         <Checkbox
-          checked={chapter.freePreview ?? false}
-          onCheckedChange={(checked:any) =>
-            handleInputChange('freePreview', Boolean(checked))
-          }
-          id={`free-preview-${chapter.chapterId}`}
+          checked={chapter.preview ?? false}
+          onCheckedChange={(checked: any) => handleInputChange('preview', Boolean(checked))}
+          id={checkboxId}
         />
-        <label
-          htmlFor={`free-preview-${chapter.chapterId}`}
-          className="text-sm cursor-pointer"
-        >
+        <label htmlFor={checkboxId} className="text-sm cursor-pointer">
           Enable free preview
         </label>
       </div>
@@ -135,4 +166,4 @@ const ChapterItem: FC<ChapterItemProps> = ({
   )
 }
 
-export default ChapterItem;
+export default ChapterItem

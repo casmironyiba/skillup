@@ -1,489 +1,658 @@
 'use client'
-import { useEffect, useState } from "react";
-import { db } from "@/lib/firebase-services/firebaseConfig";
-import { getData } from "@/lib/firebase-services/users";
-import { doc, updateDoc } from "firebase/firestore";
-import Link from "next/link";
-import { deleteUser } from "@/actions/user";
-import { 
-  Search, 
-  ToggleLeft, 
-  ToggleRight, 
-  Trash2, 
-  User, 
-  UserCog, 
-  UserPlus,
-  ChevronDown,
-  Filter,
+
+// app/(dashboard)/admin/usermanagements/page.tsx
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import {
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  BadgeCheck,
+  ChevronLeft,
+  ChevronRight,
   Download,
-  Mail,
-  Shield,
   GraduationCap,
+  RefreshCw,
+  Search,
+  Shield,
+  Trash2,
+  UserCheck,
+  UserCog,
+  UserPlus,
+  UserX,
   Users,
-  X,
-  Check
-} from "lucide-react";
-import { TooltipIcon } from "@/components/ui/tooltip";
-import Image from 'next/image'
-import { IUser } from "@/types/user";
+} from 'lucide-react'
+import AddUserModal from '@/components/admin/users/AddUserModal'
+import {
+  api,
+  Avatar,
+  csvCell,
+  DangerButton,
+  displayName,
+  fmtDate,
+  ModalShell,
+  PrimaryButton,
+  RoleBadge,
+  RolePicker,
+  SecondaryButton,
+  Skeleton,
+  Spinner,
+  StatusPill,
+  ToastStack,
+  useDebounce,
+  useToasts,
+  type AdminUser,
+  type UserType,
+} from '@/components/admin/users/Shared'
+
+const API = '/api/admin/users'
+const DETAIL_ROUTE = '/admin/usermanagements' // detail page lives at `${DETAIL_ROUTE}/[id]`
+const PAGE_SIZES = [10, 20, 50]
+
+type SortKey = 'name' | 'email' | 'role' | 'joined'
+interface Stats {
+  total: number
+  active: number
+  inactive: number
+  admin: number
+  instructor: number
+  student: number
+}
+interface ListResponse {
+  me: string | null
+  users: AdminUser[]
+  pagination: { page: number; limit: number; total: number; totalPages: number }
+  stats: Stats
+}
+
+function pageWindow(current: number, total: number): (number | '…')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const out: (number | '…')[] = [1]
+  const start = Math.max(2, current - 1)
+  const end = Math.min(total - 1, current + 1)
+  if (start > 2) out.push('…')
+  for (let i = start; i <= end; i++) out.push(i)
+  if (end < total - 1) out.push('…')
+  out.push(total)
+  return out
+}
+
+function Checkbox({ checked, indeterminate, onChange, label, disabled }: { checked: boolean; indeterminate?: boolean; onChange: () => void; label: string; disabled?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = !!indeterminate && !checked
+  }, [indeterminate, checked])
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      aria-label={label}
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+      className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-2 focus:ring-indigo-500 disabled:opacity-40 dark:border-slate-600 dark:bg-slate-800"
+    />
+  )
+}
+
+function Select({ value, onChange, label, children }: { value: string; onChange: (v: string) => void; label: string; children: React.ReactNode }) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={label}
+      className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-3 pr-8 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900 xl:w-auto"
+    >
+      {children}
+    </select>
+  )
+}
 
 export default function UserManagementPage() {
-  const [users, setUsers] = useState<IUser[]>([]);
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [isOpen, setIsOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [selectedRole, setSelectedRole] = useState<string>("instructor");
-  const [isLoading, setIsLoading] = useState(true);
-  const [sortBy, setSortBy] = useState<'name' | 'email' | 'role' | 'date'>('name');
-  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [data, setData] = useState<ListResponse | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const [search, setSearch] = useState('')
+  const [role, setRole] = useState<'all' | UserType>('all')
+  const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all')
+  const [sort, setSort] = useState<SortKey>('joined')
+  const [order, setOrder] = useState<'asc' | 'desc'>('desc')
+  const [page, setPage] = useState(1)
+  const [limit, setLimit] = useState(10)
+  const debouncedSearch = useDebounce(search)
+
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
+  const [addOpen, setAddOpen] = useState(false)
+  const [roleTargets, setRoleTargets] = useState<AdminUser[] | null>(null)
+  const [roleValue, setRoleValue] = useState<UserType>('student')
+  const [deleteTargets, setDeleteTargets] = useState<AdminUser[] | null>(null)
+  const [deleteError, setDeleteError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const { toasts, toast } = useToasts()
+  const abortRef = useRef<AbortController | null>(null)
+
+  /* ------------------------------ fetching ------------------------------- */
+  const query = useMemo(() => {
+    const p = new URLSearchParams({ page: String(page), limit: String(limit), sort, order })
+    if (debouncedSearch.trim()) p.set('search', debouncedSearch.trim())
+    if (role !== 'all') p.set('role', role)
+    if (status !== 'all') p.set('status', status)
+    return p
+  }, [page, limit, sort, order, debouncedSearch, role, status])
+
+  const load = useCallback(
+    async (silent = false) => {
+      abortRef.current?.abort()
+      const controller = new AbortController()
+      abortRef.current = controller
+      silent ? setRefreshing(true) : setLoading(true)
+      try {
+        const res = await api<ListResponse>(`${API}?${query.toString()}`, { signal: controller.signal })
+        if (!Array.isArray(res?.users)) throw new Error(`Unexpected response from ${API}`)
+        setData(res)
+        setError(null)
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return
+        setError(e?.message || 'Failed to load users')
+      } finally {
+        if (abortRef.current === controller) {
+          setLoading(false)
+          setRefreshing(false)
+        }
+      }
+    },
+    [query]
+  )
 
   useEffect(() => {
-    (async () => {
-      try {
-        const currentUsers = await getData('users') as IUser[];
-        setUsers(currentUsers);
-      } catch (error) {
-        console.error('Error fetching users:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    })();
-  }, []);
+    load()
+    return () => abortRef.current?.abort()
+  }, [load])
 
-  const activateToggle = async (id: string, isActive: boolean) => {
-    await updateDoc(doc(db, "users", id), { isActive: !isActive });
-    setUsers((prev) =>
-      prev?.map((u) => (u.uid === id ? { ...u, isActive: !isActive } : u))
-    );
-  };
+  useEffect(() => setSelected(new Set()), [query])
 
-  const promote = async (id: string, newUserType: "instructor" | "admin" | "student") => {
-    await updateDoc(doc(db, "users", id), { 'publicMetadata.userType': newUserType });
-    setUsers((prev) =>
-      prev?.map((u) => (u.uid === id ? { ...u, publicMetadata: { ...u.publicMetadata, userType: newUserType } } : u))
-    );
-  };
-
-  const handleConfirm = async () => {
-    if (selectedId) {
-      await promote(selectedId, selectedRole as "instructor" | "admin" | "student");
-      setIsOpen(false);
-    }
-  };
-
-  const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this user? This action cannot be undone.")) {
-      await deleteUser(id);
-      setUsers((prev) => prev?.filter((u) => u.uid !== id));
-    }
-  };
-
-  const filtered = users
-    ?.filter((u: IUser) => {
-      const matchesSearch = 
-        u.displayName?.toLowerCase().includes(search.toLowerCase()) ||
-        u.email?.toLowerCase().includes(search.toLowerCase()) ||
-        u.publicMetadata?.userType?.toLowerCase().includes(search.toLowerCase());
-      
-      const matchesRole = roleFilter === 'all' || u.publicMetadata?.userType === roleFilter;
-      const matchesStatus = statusFilter === 'all' || 
-        (statusFilter === 'active' && u.isActive) || 
-        (statusFilter === 'inactive' && !u.isActive);
-      
-      return matchesSearch && matchesRole && matchesStatus;
+  /* ------------------------------ mutations ------------------------------ */
+  const markBusy = (ids: string[], on: boolean) =>
+    setBusyIds((prev) => {
+      const next = new Set(prev)
+      ids.forEach((id) => (on ? next.add(id) : next.delete(id)))
+      return next
     })
-    .sort((a, b) => {
-      let comparison = 0;
-      switch (sortBy) {
-        case 'name':
-          comparison = (a.displayName || '').localeCompare(b.displayName || '');
-          break;
-        case 'email':
-          comparison = (a.email || '').localeCompare(b.email || '');
-          break;
-        case 'role':
-          comparison = (a.publicMetadata?.userType || '').localeCompare(b.publicMetadata?.userType || '');
-          break;
-      }
-      return sortOrder === 'asc' ? comparison : -comparison;
-    });
 
-  const stats = {
-    total: users?.length || 0,
-    active: users?.filter(u => u.isActive)?.length || 0,
-    admins: users?.filter(u => u.publicMetadata?.userType === 'admin')?.length || 0,
-    instructors: users?.filter(u => u.publicMetadata?.userType === 'instructor')?.length || 0,
-    students: users?.filter(u => u.publicMetadata?.userType === 'student')?.length || 0,
-  };
-
-  const getRoleIcon = (role: string) => {
-    switch (role) {
-      case 'admin': return <Shield className="w-4 h-4" />;
-      case 'instructor': return <GraduationCap className="w-4 h-4" />;
-      case 'student': return <User className="w-4 h-4" />;
-      default: return <User className="w-4 h-4" />;
+  const mutate = async (ids: string[], patch: { isActive?: boolean; userType?: string }, success: string) => {
+    markBusy(ids, true)
+    try {
+      await api(API, { method: 'PATCH', body: JSON.stringify({ ids, ...patch }) })
+      toast('success', success)
+      setSelected(new Set())
+      await load(true)
+      return true
+    } catch (e: any) {
+      toast('error', e?.message || 'Update failed')
+      return false
+    } finally {
+      markBusy(ids, false)
     }
-  };
+  }
 
-  const getRoleBadgeColor = (role: string) => {
-    switch (role) {
-      case 'admin': return 'bg-purple-100 text-purple-800 border-purple-200';
-      case 'instructor': return 'bg-blue-100 text-blue-800 border-blue-200';
-      case 'student': return 'bg-green-100 text-green-800 border-green-200';
-      default: return 'bg-gray-100 text-gray-800 border-gray-200';
+  const confirmRole = async () => {
+    if (!roleTargets) return
+    setBusy(true)
+    const ok = await mutate(
+      roleTargets.map((u) => u._id),
+      { userType: roleValue },
+      roleTargets.length > 1 ? `${roleTargets.length} users are now ${roleValue}s` : `${displayName(roleTargets[0])} is now ${roleValue === 'admin' ? 'an' : 'a'} ${roleValue}`
+    )
+    setBusy(false)
+    if (ok) setRoleTargets(null)
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTargets) return
+    const ids = deleteTargets.map((u) => u._id)
+    setBusy(true)
+    setDeleteError('')
+    try {
+      await api(API, { method: 'DELETE', body: JSON.stringify({ ids }) })
+      toast('success', ids.length > 1 ? `${ids.length} users deleted` : 'User deleted')
+      setDeleteTargets(null)
+      setSelected(new Set())
+      if (data && ids.length >= data.users.length && page > 1) setPage((p) => p - 1)
+      else await load(true)
+    } catch (e: any) {
+      setDeleteError(e?.message || 'Could not delete')
+    } finally {
+      setBusy(false)
     }
-  };
+  }
 
-  return (
-    <div className="w-full min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-50">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 shadow-sm">
-        <div className="max-w-7xl mx-auto px-6 py-6">
-          <div className="flex justify-between items-center mb-6">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900 tracking-tight">User Management</h1>
-              <p className="text-sm text-gray-500 mt-1">Manage and monitor all system users</p>
-            </div>
-            <Link 
-              href='/admin/adduser' 
-              className="group flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg font-medium transition-all duration-200 shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
-            >
-              <UserPlus className="w-5 h-5 group-hover:rotate-12 transition-transform" />
-              Add User
-            </Link>
-          </div>
+  const exportCsv = async () => {
+    try {
+      const p = new URLSearchParams(query)
+      p.set('page', '1')
+      p.set('limit', '5000')
+      const res = await api<ListResponse>(`${API}?${p.toString()}`)
+      const rows: unknown[][] = [
+        ['Name', 'Username', 'Email', 'Role', 'Status', 'Email verified', 'Joined'],
+        ...res.users.map((u) => [u.name, u.username, u.email, u.userType, u.isActive ? 'Active' : 'Inactive', u.emailVerified ? 'Yes' : 'No', u.createdAt ? new Date(u.createdAt).toISOString() : '']),
+      ]
+      const blob = new Blob([rows.map((r) => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `users-${new Date().toISOString().slice(0, 10)}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast('success', `Exported ${res.users.length} users`)
+    } catch (e: any) {
+      toast('error', e?.message || 'Export failed')
+    }
+  }
 
-          {/* Stats Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-            <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-4 rounded-xl border border-blue-200">
-              <div className="flex items-center gap-2 mb-1">
-                <Users className="w-4 h-4 text-blue-600" />
-                <p className="text-xs font-medium text-blue-600 uppercase tracking-wide">Total Users</p>
-              </div>
-              <p className="text-2xl font-bold text-blue-900">{stats.total}</p>
-            </div>
-            
-            <div className="bg-gradient-to-br from-green-50 to-green-100 p-4 rounded-xl border border-green-200">
-              <div className="flex items-center gap-2 mb-1">
-                <Check className="w-4 h-4 text-green-600" />
-                <p className="text-xs font-medium text-green-600 uppercase tracking-wide">Active</p>
-              </div>
-              <p className="text-2xl font-bold text-green-900">{stats.active}</p>
-            </div>
-            
-            <div className="bg-gradient-to-br from-purple-50 to-purple-100 p-4 rounded-xl border border-purple-200">
-              <div className="flex items-center gap-2 mb-1">
-                <Shield className="w-4 h-4 text-purple-600" />
-                <p className="text-xs font-medium text-purple-600 uppercase tracking-wide">Admins</p>
-              </div>
-              <p className="text-2xl font-bold text-purple-900">{stats.admins}</p>
-            </div>
-            
-            <div className="bg-gradient-to-br from-blue-50 to-blue-100 p-4 rounded-xl border border-blue-200">
-              <div className="flex items-center gap-2 mb-1">
-                <GraduationCap className="w-4 h-4 text-blue-600" />
-                <p className="text-xs font-medium text-blue-600 uppercase tracking-wide">Instructors</p>
-              </div>
-              <p className="text-2xl font-bold text-blue-900">{stats.instructors}</p>
-            </div>
-            
-            <div className="bg-gradient-to-br from-green-50 to-green-100 p-4 rounded-xl border border-green-200">
-              <div className="flex items-center gap-2 mb-1">
-                <User className="w-4 h-4 text-green-600" />
-                <p className="text-xs font-medium text-green-600 uppercase tracking-wide">Students</p>
-              </div>
-              <p className="text-2xl font-bold text-green-900">{stats.students}</p>
-            </div>
-          </div>
+  /* ------------------------------- derived -------------------------------- */
+  const users = data?.users ?? []
+  const me = data?.me ?? null
+  const stats = data?.stats
+  const pagination = data?.pagination
+  const hasFilters = !!search || role !== 'all' || status !== 'all'
+  const selectable = users.filter((u) => u._id !== me)
+  const allSelected = selectable.length > 0 && selectable.every((u) => selected.has(u._id))
+  const selectedUsers = users.filter((u) => selected.has(u._id))
+
+  const setFilter = <T,>(setter: (v: T) => void) => (v: T) => {
+    setter(v)
+    setPage(1)
+  }
+  const resetFilters = () => {
+    setSearch('')
+    setRole('all')
+    setStatus('all')
+    setPage(1)
+  }
+  const toggleSort = (key: SortKey) => {
+    if (sort === key) setOrder((o) => (o === 'asc' ? 'desc' : 'asc'))
+    else {
+      setSort(key)
+      setOrder(key === 'joined' ? 'desc' : 'asc')
+    }
+    setPage(1)
+  }
+  const toggleOne = (id: string) =>
+    setSelected((prev) => {
+      const n = new Set(prev)
+      n.has(id) ? n.delete(id) : n.add(id)
+      return n
+    })
+  const openRole = (targets: AdminUser[]) => {
+    setRoleValue((targets.length === 1 ? targets[0].userType : 'student') as UserType)
+    setRoleTargets(targets)
+  }
+
+  const statCards: { label: string; value?: number; icon: React.ReactNode; tone: string; active: boolean; apply: () => void }[] = [
+    { label: 'All users', value: stats?.total, icon: <Users className="h-5 w-5" />, tone: 'bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-200', active: role === 'all' && status === 'all', apply: () => { setRole('all'); setStatus('all'); setPage(1) } },
+    { label: 'Active', value: stats?.active, icon: <UserCheck className="h-5 w-5" />, tone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10 dark:text-emerald-300', active: role === 'all' && status === 'active', apply: () => { setRole('all'); setStatus('active'); setPage(1) } },
+    { label: 'Admins', value: stats?.admin, icon: <Shield className="h-5 w-5" />, tone: 'bg-violet-50 text-violet-600 dark:bg-violet-500/10 dark:text-violet-300', active: role === 'admin' && status === 'all', apply: () => { setRole('admin'); setStatus('all'); setPage(1) } },
+    { label: 'Instructors', value: stats?.instructor, icon: <GraduationCap className="h-5 w-5" />, tone: 'bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-300', active: role === 'instructor' && status === 'all', apply: () => { setRole('instructor'); setStatus('all'); setPage(1) } },
+    { label: 'Students', value: stats?.student, icon: <Users className="h-5 w-5" />, tone: 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-300', active: role === 'student' && status === 'all', apply: () => { setRole('student'); setStatus('all'); setPage(1) } },
+  ]
+
+  const SortHead = ({ label, k, className = '' }: { label: string; k: SortKey; className?: string }) => (
+    <th className={`px-4 py-3 ${className}`} aria-sort={sort === k ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button onClick={() => toggleSort(k)} className="inline-flex items-center gap-1 hover:text-slate-800 dark:hover:text-slate-200">
+        {label}
+        {sort === k && (order === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />)}
+      </button>
+    </th>
+  )
+
+  /* ------------------------------- render -------------------------------- */
+  if (error && !data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
+        <div className="max-w-sm text-center">
+          <AlertCircle className="mx-auto mb-4 h-12 w-12 text-rose-500" />
+          <h2 className="text-xl font-semibold text-slate-900 dark:text-white">Couldn’t load users</h2>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{error}</p>
+          <PrimaryButton className="mt-6" onClick={() => load()}>
+            <RefreshCw className="h-4 w-4" /> Try again
+          </PrimaryButton>
         </div>
       </div>
+    )
+  }
 
-      {/* Filters and Search */}
-      <div className="max-w-7xl mx-auto px-6 py-6">
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 mb-6">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            {/* Search */}
-            <div className="md:col-span-2">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  className="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
-                  placeholder="Search by name, email, or role..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+  return (
+    <div className="min-h-screen w-full bg-slate-50 p-4 text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:p-8">
+      <ToastStack toasts={toasts} />
+
+      <div className="mx-auto max-w-[1400px] space-y-6">
+        {/* Header */}
+        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">Users</h1>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Manage accounts, roles and access across the platform.</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SecondaryButton onClick={() => load(true)} disabled={refreshing}>
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} /> Refresh
+            </SecondaryButton>
+            <SecondaryButton onClick={exportCsv}>
+              <Download className="h-4 w-4" /> Export CSV
+            </SecondaryButton>
+            <PrimaryButton onClick={() => setAddOpen(true)}>
+              <UserPlus className="h-4 w-4" /> Add user
+            </PrimaryButton>
+          </div>
+        </header>
+
+        {/* Stats (click to filter) */}
+        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+          {statCards.map((c) => (
+            <button
+              key={c.label}
+              onClick={c.apply}
+              aria-pressed={c.active}
+              className={`rounded-xl border bg-white p-4 text-left transition dark:bg-slate-800/60 ${
+                c.active ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-600'
+              }`}
+            >
+              <span className={`flex h-9 w-9 items-center justify-center rounded-lg ${c.tone}`}>{c.icon}</span>
+              <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">{c.label}</p>
+              {c.value === undefined ? <Skeleton className="mt-1 h-8 w-12" /> : <p className="text-3xl font-semibold tabular-nums">{c.value}</p>}
+            </button>
+          ))}
+        </section>
+
+        {/* Toolbar */}
+        <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800/60 xl:flex-row xl:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value)
+                setPage(1)
+              }}
+              placeholder="Search by name, username or email"
+              className="h-11 w-full rounded-lg border border-slate-200 bg-white pl-10 pr-3 text-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-600 dark:bg-slate-900"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:flex">
+            <Select value={role} onChange={setFilter((v: string) => setRole(v as any))} label="Role">
+              <option value="all">All roles</option>
+              <option value="admin">Admins</option>
+              <option value="instructor">Instructors</option>
+              <option value="student">Students</option>
+            </Select>
+            <Select value={status} onChange={setFilter((v: string) => setStatus(v as any))} label="Status">
+              <option value="all">Any status</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </Select>
+            {hasFilters && (
+              <button onClick={resetFilters} className="h-11 rounded-lg px-3 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10">
+                Clear filters
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Bulk bar */}
+        {selected.size > 0 && (
+          <div className="sticky top-3 z-30 flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 shadow-sm dark:border-indigo-500/30 dark:bg-indigo-950/60">
+            <span className="text-sm font-medium text-indigo-900 dark:text-indigo-200">{selected.size} selected</span>
+            <div className="flex flex-wrap gap-2">
+              <button disabled={busyIds.size > 0} onClick={() => mutate([...selected], { isActive: true }, `${selected.size} user${selected.size === 1 ? '' : 's'} activated`)} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600">
+                <UserCheck className="h-4 w-4" /> Activate
+              </button>
+              <button disabled={busyIds.size > 0} onClick={() => mutate([...selected], { isActive: false }, `${selected.size} user${selected.size === 1 ? '' : 's'} deactivated`)} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600">
+                <UserX className="h-4 w-4" /> Deactivate
+              </button>
+              <button onClick={() => openRole(selectedUsers)} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600">
+                <UserCog className="h-4 w-4" /> Change role
+              </button>
+              <button onClick={() => { setDeleteError(''); setDeleteTargets(selectedUsers) }} className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-rose-700 ring-1 ring-rose-200 hover:bg-rose-50 dark:bg-transparent dark:text-rose-300 dark:ring-rose-500/40">
+                <Trash2 className="h-4 w-4" /> Delete
+              </button>
+            </div>
+            <button onClick={() => setSelected(new Set())} className="ml-auto text-sm text-indigo-700 hover:underline dark:text-indigo-300">
+              Clear selection
+            </button>
+          </div>
+        )}
+
+        {/* Results */}
+        {loading ? (
+          <div className="space-y-px overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/60">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-4 p-4">
+                <Skeleton className="h-10 w-10 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-1/4" />
+                  <Skeleton className="h-3 w-1/6" />
+                </div>
+                <Skeleton className="h-6 w-20 rounded-full" />
               </div>
-            </div>
-
-            {/* Role Filter */}
-            <div>
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all cursor-pointer"
-              >
-                <option value="all">All Roles</option>
-                <option value="admin">Admin</option>
-                <option value="instructor">Instructor</option>
-                <option value="student">Student</option>
-              </select>
-            </div>
-
-            {/* Status Filter */}
-            <div>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all cursor-pointer"
-              >
-                <option value="all">All Status</option>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </select>
+            ))}
+          </div>
+        ) : users.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-14 text-center dark:border-slate-700 dark:bg-slate-800/40">
+            <Users className="mx-auto mb-3 h-10 w-10 text-slate-400" />
+            <h3 className="text-lg font-semibold">{hasFilters ? 'No users match these filters' : 'No users yet'}</h3>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-slate-600 dark:text-slate-400">{hasFilters ? 'Try a different search or clear the filters.' : 'Add the first account to get started.'}</p>
+            <div className="mt-4 flex justify-center gap-2">
+              {hasFilters && <SecondaryButton onClick={resetFilters}>Clear filters</SecondaryButton>}
+              <PrimaryButton onClick={() => setAddOpen(true)}>
+                <UserPlus className="h-4 w-4" /> Add user
+              </PrimaryButton>
             </div>
           </div>
-        </div>
-
-        {/* Users Table */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-          {isLoading ? (
-            <div className="flex items-center justify-center py-16">
-              <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-            </div>
-          ) : filtered?.length === 0 ? (
-            <div className="text-center py-16">
-              <User className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500 text-lg">No users found</p>
-              <p className="text-gray-400 text-sm mt-1">Try adjusting your search or filters</p>
-            </div>
-          ) : (
+        ) : (
+          <div className={`overflow-hidden rounded-xl border border-slate-200 bg-white transition-opacity dark:border-slate-700 dark:bg-slate-800/60 ${refreshing ? 'opacity-70' : ''}`}>
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+              <table className="w-full min-w-[900px] text-left">
+                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
                   <tr>
-                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      User
+                    <th className="w-12 px-4 py-3">
+                      <Checkbox checked={allSelected} indeterminate={selected.size > 0} onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((u) => u._id)))} label="Select all on this page" />
                     </th>
-                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      Email
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      Role
-                    </th>
-                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      Status
-                    </th>
-                    <th className="px-6 py-4 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                      Actions
-                    </th>
+                    <SortHead label="User" k="name" />
+                    <SortHead label="Email" k="email" />
+                    <SortHead label="Role" k="role" />
+                    <th className="px-4 py-3">Status</th>
+                    <SortHead label="Joined" k="joined" />
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {filtered?.map((user) => (
-                    <tr 
-                      key={user.uid} 
-                      className="hover:bg-gray-50 transition-colors group"
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center gap-3">
-                          <div className="relative w-10 h-10 flex-shrink-0">
-                            {user.photoURL ? (
-                              <Image 
-                                fill 
-                                src={user.photoURL} 
-                                className="rounded-full object-cover ring-2 ring-gray-200" 
-                                alt={user.username || 'User'} 
-                              />
-                            ) : (
-                              <div className="w-full h-full rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center ring-2 ring-gray-200">
-                                <User className="w-5 h-5 text-white" />
-                              </div>
-                            )}
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                  {users.map((u) => {
+                    const isMe = u._id === me
+                    const rowBusy = busyIds.has(u._id)
+                    return (
+                      <tr key={u._id} className={`transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${selected.has(u._id) ? 'bg-indigo-50/60 dark:bg-indigo-500/5' : ''}`}>
+                        <td className="px-4 py-3">
+                          <Checkbox checked={selected.has(u._id)} disabled={isMe} onChange={() => toggleOne(u._id)} label={`Select ${displayName(u)}`} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <Link href={`${DETAIL_ROUTE}/${u._id}`} className="group flex items-center gap-3">
+                            <Avatar user={u} size={40} />
+                            <div className="min-w-0">
+                              <p className="flex items-center gap-2 text-sm font-medium group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                                <span className="truncate">{displayName(u)}</span>
+                                {isMe && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-300">You</span>}
+                              </p>
+                              {u.username && <p className="truncate text-xs text-slate-500 dark:text-slate-400">@{u.username}</p>}
+                            </div>
+                          </Link>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300">
+                            <span className="max-w-[240px] truncate">{u.email}</span>
+                            {u.emailVerified && <BadgeCheck className="h-4 w-4 shrink-0 text-emerald-500" aria-label="Email verified" />}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <RoleBadge role={u.userType} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <button
+                              role="switch"
+                              aria-checked={u.isActive}
+                              aria-label={u.isActive ? `Deactivate ${displayName(u)}` : `Activate ${displayName(u)}`}
+                              disabled={isMe || rowBusy}
+                              onClick={() => mutate([u._id], { isActive: !u.isActive }, `${displayName(u)} ${u.isActive ? 'deactivated' : 'activated'}`)}
+                              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${u.isActive ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+                            >
+                              <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${u.isActive ? 'translate-x-4' : ''}`} />
+                            </button>
+                            <StatusPill active={u.isActive} />
                           </div>
-                          <div>
-                            <Link 
-                              className="text-sm font-medium text-gray-900 hover:text-blue-600 transition-colors" 
-                              href={`/admin/usermanagements/${user.uid}`}
-                            >
-                              {user.username}
-                            </Link>
-                            <p className="text-xs text-gray-500 mt-0.5">ID: {user.uid?.slice(0, 8)}...</p>
+                        </td>
+                        <td className="px-4 py-3 text-sm text-slate-500 dark:text-slate-400">{fmtDate(u.createdAt)}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex justify-end gap-1">
+                            <button disabled={isMe || rowBusy} onClick={() => openRole([u])} title={isMe ? 'You can’t change your own role' : 'Change role'} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40 dark:hover:bg-slate-700 dark:hover:text-white">
+                              <UserCog className="h-4 w-4" />
+                            </button>
+                            <button disabled={isMe || rowBusy} onClick={() => { setDeleteError(''); setDeleteTargets([u]) }} title={isMe ? 'You can’t delete your own account' : 'Delete user'} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-500/10">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           </div>
-                        </div>
-                      </td>
-                      
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <Mail className="w-4 h-4 text-gray-400" />
-                          <span className="text-sm text-gray-600">{user.email}</span>
-                        </div>
-                      </td>
-                      
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border ${getRoleBadgeColor(user.publicMetadata?.userType)}`}>
-                          {getRoleIcon(user.publicMetadata?.userType)}
-                          {user.publicMetadata?.userType}
-                        </span>
-                      </td>
-                      
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${
-                          user.isActive 
-                            ? 'bg-green-100 text-green-800 border border-green-200' 
-                            : 'bg-gray-100 text-gray-600 border border-gray-200'
-                        }`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${user.isActive ? 'bg-green-500' : 'bg-gray-400'}`}></span>
-                          {user.isActive ? "Active" : "Inactive"}
-                        </span>
-                      </td>
-                      
-                      <td className="px-6 py-4 whitespace-nowrap text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <TooltipIcon label={user.isActive ? "Deactivate" : "Activate"}>
-                            <button
-                              onClick={() => activateToggle(user.uid as string, user.isActive as boolean)}
-                              className={`p-2 rounded-lg transition-all hover:scale-110 ${
-                                user.isActive 
-                                  ? 'text-green-600 hover:bg-green-50' 
-                                  : 'text-gray-400 hover:bg-gray-50'
-                              }`}
-                            >
-                              {user.isActive ? <ToggleRight className="w-5 h-5" /> : <ToggleLeft className="w-5 h-5" />}
-                            </button>
-                          </TooltipIcon>
-
-                          <TooltipIcon label="Change Role">
-                            <button
-                              onClick={() => {
-                                setSelectedId(user.uid as string);
-                                setSelectedRole(user.publicMetadata?.userType || "instructor");
-                                setIsOpen(true);
-                              }}
-                              className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 transition-all hover:scale-110"
-                            >
-                              <UserCog className="w-5 h-5" />
-                            </button>
-                          </TooltipIcon>
-
-                          <TooltipIcon label="Delete">
-                            <button
-                              onClick={() => handleDelete(user.uid as string)}
-                              className="p-2 rounded-lg text-red-600 hover:bg-red-50 transition-all hover:scale-110"
-                            >
-                              <Trash2 className="w-5 h-5" />
-                            </button>
-                          </TooltipIcon>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
-          )}
-        </div>
-
-        {/* Results count */}
-        {!isLoading && filtered?.length > 0 && (
-          <div className="mt-4 text-sm text-gray-500 text-center">
-            Showing {filtered.length} of {users?.length} users
           </div>
+        )}
+
+        {/* Pagination */}
+        {pagination && pagination.total > 0 && (
+          <footer className="flex flex-col items-center justify-between gap-3 text-sm text-slate-600 dark:text-slate-400 sm:flex-row">
+            <div className="flex items-center gap-3">
+              <span>
+                Showing {(pagination.page - 1) * pagination.limit + 1}–{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
+              </span>
+              <select
+                value={limit}
+                onChange={(e) => {
+                  setLimit(Number(e.target.value))
+                  setPage(1)
+                }}
+                aria-label="Rows per page"
+                className="rounded-lg border border-slate-200 bg-white py-1.5 pl-2 pr-7 text-sm dark:border-slate-600 dark:bg-slate-800"
+              >
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n} per page
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1">
+              <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous page" className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-slate-700">
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              {pageWindow(pagination.page, pagination.totalPages).map((p, i) =>
+                p === '…' ? (
+                  <span key={`gap-${i}`} className="px-1.5">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={p}
+                    onClick={() => setPage(p)}
+                    aria-current={p === pagination.page ? 'page' : undefined}
+                    className={`h-9 min-w-9 rounded-lg px-2 text-sm font-medium tabular-nums ${p === pagination.page ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}
+                  >
+                    {p}
+                  </button>
+                )
+              )}
+              <button disabled={page >= pagination.totalPages} onClick={() => setPage((p) => p + 1)} aria-label="Next page" className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent dark:hover:bg-slate-700">
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </footer>
         )}
       </div>
 
-      {/* Role Change Modal */}
-      {isOpen && (
-        <div className=" fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn">
-          <div className="bg-dark rounded-2xl shadow-2xl w-full max-w-md transform transition-all animate-scaleIn">
-            <div className="p-6 border-b border-gray-200">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-white-900">Change User Role</h2>
-                <button 
-                  onClick={() => setIsOpen(false)}
-                  className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-                >
-                  <X className="w-5 h-5 text-gray-500" />
-                </button>
-              </div>
-              <p className="text-sm text-white-500 mt-1">Select a new role for this user</p>
-            </div>
-            
-            <div className="p-6">
-              <div className="space-y-3 bg-red-500">
-                {['admin', 'instructor', 'student'].map((role) => (
-                  <label 
-                    key={role}
-                    className={`text-white-500 flex items-center gap-3 p-4 border-2 rounded-xl cursor-pointer transition-all ${
-                      selectedRole === role 
-                        ? 'border-blue-500 bg-blue-50' 
-                        : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="role"
-                      value={role}
-                      checked={selectedRole === role}
-                      onChange={(e) => setSelectedRole(e.target.value)}
-                      className="w-4 h-4 text-white-500 focus:ring-blue-500"
-                    />
-                    <div className="flex items-center gap-2 flex-1">
-                      {getRoleIcon(role)}
-                      <span className="font-medium text-gray-900 capitalize">{role}</span>
-                    </div>
-                    {selectedRole === role && (
-                      <Check className="w-5 h-5 text-blue-600" />
-                    )}
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="p-6 bg-gray-50 rounded-b-2xl flex gap-3">
-              <button 
-                onClick={() => setIsOpen(false)} 
-                className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg font-medium text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleConfirm} 
-                className="flex-1 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg font-medium transition-all shadow-md hover:shadow-lg"
-              >
-                Confirm Change
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Add user */}
+      {addOpen && (
+        <AddUserModal
+          onClose={() => setAddOpen(false)}
+          onCreated={() => {
+            toast('success', 'User created')
+            load(true)
+          }}
+        />
       )}
 
-      <style jsx global>{`
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        
-        @keyframes scaleIn {
-          from { 
-            opacity: 0;
-            transform: scale(0.95);
-          }
-          to { 
-            opacity: 1;
-            transform: scale(1);
-          }
-        }
-        
-        .animate-fadeIn {
-          animation: fadeIn 0.2s ease-out;
-        }
-        
-        .animate-scaleIn {
-          animation: scaleIn 0.3s ease-out;
-        }
-      `}</style>
+      {/* Change role */}
+      {roleTargets && (
+        <ModalShell
+          title={roleTargets.length > 1 ? `Change role for ${roleTargets.length} users` : 'Change role'}
+          description={roleTargets.length === 1 ? displayName(roleTargets[0]) : undefined}
+          onClose={() => !busy && setRoleTargets(null)}
+        >
+          <div className="space-y-4 overflow-y-auto px-6 py-5">
+            <RolePicker value={roleValue} onChange={setRoleValue} />
+            {roleValue === 'admin' && <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">Admins can manage every user and course. Only promote people you trust.</p>}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
+            <SecondaryButton onClick={() => setRoleTargets(null)} disabled={busy}>
+              Cancel
+            </SecondaryButton>
+            <PrimaryButton onClick={confirmRole} disabled={busy}>
+              {busy && <Spinner />} Save role
+            </PrimaryButton>
+          </div>
+        </ModalShell>
+      )}
+
+      {/* Delete */}
+      {deleteTargets && (
+        <ModalShell
+          title={deleteTargets.length > 1 ? `Delete ${deleteTargets.length} users` : 'Delete user'}
+          onClose={() => !busy && setDeleteTargets(null)}
+        >
+          <div className="space-y-3 px-6 py-5 text-sm text-slate-600 dark:text-slate-400">
+            <p>
+              {deleteTargets.length > 1 ? (
+                'These accounts will be permanently removed.'
+              ) : (
+                <>
+                  <b className="text-slate-900 dark:text-slate-100">{displayName(deleteTargets[0])}</b> ({deleteTargets[0].email}) will be permanently removed.
+                </>
+              )}{' '}
+              This can’t be undone. To keep the data but block access, deactivate the account instead.
+            </p>
+            {deleteTargets.some((u) => u.userType === 'admin') && <p className="rounded-lg bg-amber-50 p-3 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">The selection includes an admin account.</p>}
+            {deleteError && (
+              <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200">
+                {deleteError}
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-slate-800">
+            <SecondaryButton onClick={() => setDeleteTargets(null)} disabled={busy}>
+              Cancel
+            </SecondaryButton>
+            <DangerButton onClick={confirmDelete} disabled={busy}>
+              {busy && <Spinner />} Delete
+            </DangerButton>
+          </div>
+        </ModalShell>
+      )}
     </div>
-  );
+  )
 }
+
+

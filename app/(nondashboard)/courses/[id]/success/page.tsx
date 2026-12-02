@@ -1,86 +1,102 @@
-'use client';
+// app/courses/[id]/page.tsx
+import { cache } from 'react'
+import type { Metadata } from 'next'
+import Image from 'next/image'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { ArrowLeft } from 'lucide-react'
+import { CoursePurchase } from '@/components/CoursePurchase'
+import { getCourseById, userHasCourseAccess } from '@/lib/courses'
+import { getSessionUserId } from '@/lib/auth/session'
 
-import { useEffect, useState } from 'react';
-import { useSearchParams, useParams } from 'next/navigation';
-import { retrieveSession } from '@/actions/stripe-actions';
-import { getCourseById } from '@/lib/firebase-services/courses';
-import {ICourse} from '@/types/course';
+// One fetch shared by generateMetadata and the page.
+const getCourse = cache(getCourseById)
 
-export default function SuccessPage() {
-  const searchParams = useSearchParams();
-  const params = useParams();
-  const [loading, setLoading] = useState(true);
-  const [session, setSession] = useState<any>(null);
-  const [course, setCourse] = useState<ICourse | null>(null);
-  
-  const sessionId = searchParams.get('session_id');
-  const courseId = params.id as string;
+// In Next 15, params is a Promise.
+type Props = { params: Promise<{ id: string }> }
 
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        if (sessionId) {
-          const sessionData = await retrieveSession(sessionId);
-          setSession(sessionData);
-        }
-        
-        if (courseId) {
-          const courseData = await getCourseById(courseId);
-          setCourse(courseData);
-        }
-      } catch (error) {
-        console.error('Error loading data:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadData();
-  }, [sessionId, courseId]);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-blue-600"></div>
-      </div>
-    );
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { id } = await params
+  const course = await getCourse(id)
+  if (!course) return { title: 'Course not found | codewithcasmir' }
+  return {
+    title: `${course.title} | codewithcasmir`,
+    description: course.description?.slice(0, 160),
   }
+}
+
+export default async function CoursePage({ params }: Props) {
+  const { id } = await params
+  const course = await getCourse(id)
+
+  if (!course) notFound()
+
+  // Decide on the server whether to show "Buy" or "Start learning"
+  const userId = await getSessionUserId().catch(() => null)
+  const owned = userId ? await userHasCourseAccess(String(userId), course) : false
+
+  const details = [
+    { label: 'Instructor', value: course.instructorName },
+    course.duration && { label: 'Duration', value: course.duration },
+    course.level && { label: 'Level', value: course.level },
+  ].filter(Boolean) as { label: string; value: string }[]
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-lg shadow-md p-8 max-w-md w-full">
-        <div className="text-center">
-          <div className="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100 mb-4">
-            <svg className="h-6 w-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path>
-            </svg>
+    <div className="min-h-[calc(100dvh-4rem)] bg-[#0B1020] text-[#E8ECFF]">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
+        <Link
+          href="/search"
+          className="inline-flex items-center gap-1.5 rounded text-[13px] text-[#9C86FF] transition-colors hover:text-[#B8A8FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B6DFF]"
+        >
+          <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
+          All courses
+        </Link>
+
+        <div className="mt-6 grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0">
+            <h1 className="font-[family-name:var(--font-display)] text-3xl font-semibold leading-tight tracking-tight text-[#F2F4FF] sm:text-4xl">
+              {course.title}
+            </h1>
+
+            {course.image && (
+              <div className="relative mt-6 aspect-video overflow-hidden rounded-2xl border border-[#243056] bg-[#10172F]">
+                {/* Needs res.cloudinary.com in images.remotePatterns in next.config */}
+                <Image src={course.image} alt="" fill priority sizes="(max-width: 1024px) 100vw, 65vw" className="object-cover" />
+              </div>
+            )}
+
+            <section aria-labelledby="about-heading" className="mt-8">
+              <h2 id="about-heading" className="text-xl font-semibold text-[#F2F4FF]">
+                About this course
+              </h2>
+              <p className="mt-3 whitespace-pre-line text-[15px] leading-relaxed text-[#9AA6D6]">{course.description}</p>
+              <Link
+                href={`/coursepreviews/${id}`}
+                className="mt-4 inline-block rounded text-sm font-medium text-[#9C86FF] transition-colors hover:text-[#B8A8FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8B6DFF]"
+              >
+                See the full curriculum
+              </Link>
+            </section>
+
+            <dl className="mt-8 grid gap-x-8 gap-y-4 border-t border-[#1C2650] pt-6 sm:grid-cols-3">
+              {details.map(({ label, value }) => (
+                <div key={label}>
+                  <dt className="text-[13px] text-[#8D98C4]">{label}</dt>
+                  <dd className="mt-1 text-sm font-medium text-[#F2F4FF]">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
-          <h2 className="text-2xl font-bold text-gray-900 mb-2">Payment Successful!</h2>
-          <p className="text-gray-600 mb-4">
-            Thank you for your purchase of <strong>{course?.title}</strong>. 
-            You now have access to the course.
-          </p>
-          {session?.amountTotal && (
-            <p className="text-sm text-gray-500 mb-6">
-              Amount paid: ${(session.amountTotal / 100).toFixed(2)}
-            </p>
-          )}
-          <div className="space-y-3">
-            <button
-              onClick={() => window.location.href = `/courses/${courseId}/learn`}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-md transition-colors"
-            >
-              Start Learning
-            </button>
-            <button
-              onClick={() => window.location.href = '/dashboard'}
-              className="w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2 px-4 rounded-md transition-colors"
-            >
-              Go to Dashboard
-            </button>
-          </div>
+
+          <aside className="lg:sticky lg:top-24">
+            <div className="rounded-2xl border border-[#243056] bg-[#10172F] p-6">
+              <CoursePurchase course={{ id: course.id, title: course.title, price: course.price, currency: course.currency }} owned={owned} />
+            </div>
+          </aside>
         </div>
       </div>
     </div>
-  );
+  )
 }
+
+

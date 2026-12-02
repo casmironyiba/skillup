@@ -1,387 +1,300 @@
-'use client';
+'use client'
 
-import { ChangeEvent, FC, useState, useEffect } from 'react';
+import { ChangeEvent, FC, useEffect, useState } from 'react'
+import Image from 'next/image'
+import { useAuth } from '@/context/AuthContext'
+import type { IChapter, ICourse, ILearningMaterial, ISection } from '@/types/user'
 import {
-  ref,
-  uploadBytesResumable,
-  getDownloadURL,
-  UploadTaskSnapshot,
-  deleteObject,
-} from 'firebase/storage';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { db, storage } from '@/lib/firebase-services/firebaseConfig';
-import { useAuth } from '@/context/AuthContext';
+  uploadToCloudinary,
+  collectFiles,
+  replaceFilesDeep,
+  stripTransientFields,
+  hasActiveUploads,
+} from '@/lib/uploadToCloudinary'
+import { validateCurriculum } from '@/lib/validateCurriculum'
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
-import { GoBackButton } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import EditCourseSections from './EditCourseSections';
-import Image from 'next/image';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { GoBackButton } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import EditCourseSections from './EditCourseSections'
 
-// Define course interface matching your ICourse
+/* -------------------------------------------------------------------------- */
+/*  Legacy flat "sections" format (older courses stored chapters this way)     */
+/* -------------------------------------------------------------------------- */
 
-interface EditCourseProps {
-  course: ICourse;
-  onSave: (updatedCourse: ICourse) => void;
-  onCancel: () => void;
+interface LegacySection {
+  id: string
+  title: string
+  description?: string
+  type?: string
+  isChapter?: boolean
+  isPublished?: boolean
+  chapterId?: string
+  chapterTitle?: string
+  order?: number
+  learningMaterials?: ILearningMaterial[]
 }
 
-const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
-  const { user } = useAuth();
+type CourseWithLegacy = ICourse & { sections?: LegacySection[] }
 
-  const options = [
-    { value: 'web', label: 'Web Development' },
-    { value: 'app', label: 'Mobile Development' },
-    { value: 'graphics', label: 'Graphic Design' },
-    { value: 'ai', label: 'Artificial Intelligence' },
-    { value: 'data', label: 'Data Science' },
-    { value: 'cybersecurity', label: 'Cybersecurity' },
-  ];
+interface EditCourseProps {
+  course: CourseWithLegacy
+  onSave: (updatedCourse: ICourse) => void
+  onCancel: () => void
+}
 
-  const levelOptions = [
-    { value: 'Beginner', label: 'Beginner' },
-    { value: 'Intermediate', label: 'Intermediate' },
-    { value: 'Advanced', label: 'Advanced' },
-  ];
+type Level = ICourse['level']
 
-  // Initialize state from course data
-  const [title, setTitle] = useState(course.title || '');
-  const [description, setDescription] = useState(course.description || '');
-  const [image, setImage] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string | null>(course.image || null);
-  const [video, setVideo] = useState<File | null>(null);
-  const [videoPreview, setVideoPreview] = useState<string | null>(
-    course.videoUrl && course.videoUrl[0] ? course.videoUrl[0] : null
-  );
-  const [price, setPrice] = useState<number>(course.price || 0);
-  const [selectCategory, setSelectedCategory] = useState(course.category || '');
-  const [level, setLevel] = useState<'Beginner' | 'Intermediate' | 'Advanced'>(course.level || 'Beginner');
-  const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [chapters, setChapters] = useState<IChapter[]>([]);
-  const [submitMessage, setSubmitMessage] = useState<{ type: 'success' | 'error', message: string } | null>(null);
+const options = [
+  { value: 'web', label: 'Web Development' },
+  { value: 'app', label: 'Mobile Development' },
+  { value: 'graphics', label: 'Graphic Design' },
+  { value: 'ai', label: 'Artificial Intelligence' },
+  { value: 'data', label: 'Data Science' },
+  { value: 'cybersecurity', label: 'Cybersecurity' },
+]
 
-  // Convert existing sections back to chapters structure on component mount
-  useEffect(() => {
-    if (course.chapters && course.chapters.length > 0) {
-      // Use existing chapters structure if available
-      setChapters(course.chapters);
-    } else if (course.sections && course.sections.length > 0) {
-      // Convert old sections format to chapters
-      const convertedChapters = convertSectionsToChapters(course.sections);
-      setChapters(convertedChapters);
-    }
-  }, [course]);
+const levelOptions: { value: Level; label: string }[] = [
+  { value: 'Beginner', label: 'Beginner' },
+  { value: 'Intermediate', label: 'Intermediate' },
+  { value: 'Advanced', label: 'Advanced' },
+]
 
-  // Convert sections format back to chapters (for backward compatibility)
-  const convertSectionsToChapters = (sections: any[]): IChapter[] => {
-    const chaptersMap = new Map<string, IChapter>();
+// Old flat format -> chapters (for backward compatibility)
+const convertSectionsToChapters = (sections: LegacySection[]): IChapter[] => {
+  const chaptersMap = new Map<string, IChapter>()
 
-    sections.forEach((section) => {
-      if (section.type === 'chapter' || section.isChapter) {
-        // This is a chapter
-        chaptersMap.set(section.id, {
-          id: section.id,
-          title: section.title,
-          description: section.description,
+  sections.forEach((section) => {
+    if (section.type === 'chapter' || section.isChapter) {
+      const existing = chaptersMap.get(section.id) // keep sections already attached to this chapter
+      chaptersMap.set(section.id, {
+        id: section.id,
+        title: section.title,
+        description: section.description,
+        isPublished: section.isPublished ?? false,
+        order: section.order || 0,
+        sections: existing?.sections ?? [],
+      })
+    } else {
+      const chapterId = section.chapterId || 'default'
+
+      if (!chaptersMap.has(chapterId)) {
+        chaptersMap.set(chapterId, {
+          id: chapterId,
+          title: section.chapterTitle || 'Chapter 1',
+          description: '',
+          isPublished: false,
+          order: 1,
           sections: [],
-          order: section.order || 0,
-        });
-      } else {
-        // This is a section
-        const chapterId = section.chapterId || 'default';
-
-        if (!chaptersMap.has(chapterId)) {
-          // Create a default chapter if one doesn't exist
-          chaptersMap.set(chapterId, {
-            id: chapterId,
-            title: section.chapterTitle || 'Chapter 1',
-            description: '',
-            sections: [],
-            order: 1,
-          });
-        }
-
-        const chapter = chaptersMap.get(chapterId)!;
-        chapter.sections.push({
-          id: section.id,
-          title: section.title,
-          description: section.description,
-          learningMaterials: section.learningMaterials || [],
-          order: section.order || chapter.sections.length + 1,
-        });
+        })
       }
-    });
 
-    return Array.from(chaptersMap.values()).sort((a, b) => a.order - b.order);
-  };
+      const chapter = chaptersMap.get(chapterId)!
+      chapter.sections.push({
+        id: section.id,
+        title: section.title,
+        description: section.description,
+        isPublished: section.isPublished ?? false,
+        preview: false,
+        learningMaterials: section.learningMaterials || [],
+        order: section.order || chapter.sections.length + 1,
+      })
+    }
+  })
 
-  // Convert chapters structure to sections for Firebase storage (backward compatibility)
-  const convertChaptersToSections = (chapters: IChapter[]) => {
-    const sections: any[] = [];
+  return Array.from(chaptersMap.values()).sort((a, b) => a.order - b.order)
+}
 
-    chapters.forEach((chapter, chapterIndex) => {
-      // Add chapter as a section header
+// Chapters -> the flat sections list stored on the course
+const convertChaptersToSections = (chapters: IChapter[]): LegacySection[] => {
+  const sections: LegacySection[] = []
+
+  chapters.forEach((chapter, chapterIndex) => {
+    sections.push({
+      id: chapter.id,
+      type: 'chapter',
+      title: chapter.title,
+      description: chapter.description,
+      order: chapterIndex + 1,
+      isChapter: true,
+    })
+
+    chapter.sections.forEach((section: ISection, sectionIndex: number) => {
       sections.push({
-        id: chapter.id,
-        type: 'chapter',
-        title: chapter.title,
-        description: chapter.description,
-        order: chapterIndex + 1,
-        isChapter: true,
-      });
+        id: section.id,
+        type: 'section',
+        title: section.title,
+        description: section.description,
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        order: sectionIndex + 1,
+        learningMaterials: section.learningMaterials,
+        isChapter: false,
+      })
+    })
+  })
 
-      // Add all sections under this chapter
-      chapter.sections.forEach((section, sectionIndex) => {
-        sections.push({
-          id: section.id,
-          type: 'section',
-          title: section.title,
-          description: section.description,
-          chapterId: chapter.id,
-          chapterTitle: chapter.title,
-          order: sectionIndex + 1,
-          learningMaterials: section.learningMaterials,
-          isChapter: false,
-        });
-      });
-    });
+  return sections
+}
 
-    return sections;
-  };
+const initialChapters = (course: CourseWithLegacy): IChapter[] => {
+  if (course.chapters?.length) return course.chapters
+  if (course.sections?.length) return convertSectionsToChapters(course.sections)
+  return []
+}
 
-  const handleChange = (
-    e: ChangeEvent<HTMLInputElement>,
-    type: 'image' | 'video',
-  ) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
+/* -------------------------------------------------------------------------- */
+/*  Component                                                                 */
+/*  Tip: render it as <EditCourse key={course.id} .../> so switching courses   */
+/*  starts with fresh form state.                                              */
+/* -------------------------------------------------------------------------- */
 
-      if (type === 'image') {
-        setImage(file);
-        // Create preview URL for real-time display
-        const previewUrl = URL.createObjectURL(file);
-        // Clean up previous preview URL
-        if (imagePreview && imagePreview.startsWith('blob:')) {
-          URL.revokeObjectURL(imagePreview);
-        }
-        setImagePreview(previewUrl);
-      } else {
-        setVideo(file);
-        // Create preview URL for video
-        const previewUrl = URL.createObjectURL(file);
-        // Clean up previous preview URL
-        if (videoPreview && videoPreview.startsWith('blob:')) {
-          URL.revokeObjectURL(videoPreview);
-        }
-        setVideoPreview(previewUrl);
-      }
-    }
-  };
+const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
+  const { user } = useAuth()
 
-  const handleSelectChange = (value: string) => {
-    setSelectedCategory(value);
-  };
+  const [title, setTitle] = useState(course.title || '')
+  const [description, setDescription] = useState(course.description || '')
+  const [image, setImage] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(course.image || null)
+  const [video, setVideo] = useState<File | null>(null)
+  const [videoPreview, setVideoPreview] = useState<string | null>(course.videoUrl?.[0] ?? null)
+  const [price, setPrice] = useState(String(course.price ?? 0)) // a string, so the field can be cleared while typing
+  const [selectCategory, setSelectedCategory] = useState(course.category || '')
+  const [level, setLevel] = useState<Level>(course.level || 'Beginner')
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
+  // Initialised once: a parent re-render must not wipe the instructor's unsaved curriculum edits
+  const [chapters, setChapters] = useState<IChapter[]>(() => initialChapters(course))
+  const [submitMessage, setSubmitMessage] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
-  const handleLevelChange = (value: string) => {
-    setLevel(value as 'Beginner' | 'Intermediate' | 'Advanced');
-  };
+  // Local preview of a newly picked image; each blob URL is released when replaced or on unmount
+  useEffect(() => {
+    if (!image) return
+    const url = URL.createObjectURL(image)
+    setImagePreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [image])
 
-  // Improved file upload with better error handling
-  const uploadFileWithRetry = async (
-    file: File,
-    path: string,
-    onProgress: (progress: number) => void,
-    maxRetries = 3
-  ): Promise<string> => {
-    let attempt = 0;
+  useEffect(() => {
+    if (!video) return
+    const url = URL.createObjectURL(video)
+    setVideoPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [video])
 
-    while (attempt < maxRetries) {
-      try {
-        const storageRef = ref(storage, path);
-        const uploadTask = uploadBytesResumable(storageRef, file);
+  // A saved category that is not in the list still has to show up in the dropdown
+  const categoryOptions =
+    !selectCategory || options.some((o) => o.value === selectCategory)
+      ? options
+      : [...options, { value: selectCategory, label: selectCategory }]
 
-        return new Promise((resolve, reject) => {
-          uploadTask.on(
-            'state_changed',
-            (snapshot: UploadTaskSnapshot) => {
-              const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-              onProgress(progress);
-              console.log(`Upload progress: ${progress.toFixed(2)}%`);
-            },
-            (error) => {
-              console.error(`Upload attempt ${attempt + 1} failed:`, error);
-              reject(error);
-            },
-            async () => {
-              try {
-                const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-                console.log('Upload completed successfully');
-                resolve(downloadURL);
-              } catch (urlError) {
-                console.error('Error getting download URL:', urlError);
-                reject(urlError);
-              }
-            }
-          );
-        });
-      } catch (error) {
-        attempt++;
-        console.error(`Upload attempt ${attempt} failed:`, error);
-
-        if (attempt >= maxRetries) {
-          throw new Error(`Upload failed after ${maxRetries} attempts: ${error}`);
-        }
-
-        // Wait before retrying (exponential backoff)
-        await new Promise(resolve => setTimeout(resolve, Math.pow(2, attempt) * 1000));
-      }
-    }
-
-    throw new Error('Upload failed after all retry attempts');
-  };
+  const handleChange = (e: ChangeEvent<HTMLInputElement>, type: 'image' | 'video') => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // lets the same file be picked again
+    if (!file) return
+    if (type === 'image') setImage(file)
+    else setVideo(file)
+  }
 
   const handleUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
+    e.preventDefault()
 
-    if (!title || !description || !selectCategory || !level) {
-      setSubmitMessage({
-        type: 'error',
-        message: 'Please provide all required fields'
-      });
-      setTimeout(() => setSubmitMessage(null), 5000);
-      return;
+    const fail = (message: string) => {
+      setSubmitMessage({ type: 'error', message })
+      setTimeout(() => setSubmitMessage(null), 5000)
     }
 
-    if (!user) {
-      setSubmitMessage({
-        type: 'error',
-        message: 'You must be logged in to edit a course'
-      });
-      setTimeout(() => setSubmitMessage(null), 5000);
-      return;
+    const priceValue = Number(price)
+    if (!title.trim() || !description.trim() || !selectCategory || !level) {
+      return fail('Please provide all required fields')
     }
+    if (!Number.isFinite(priceValue) || priceValue < 0) return fail('Please enter a valid price')
+    if (!user) return fail('You must be logged in to edit a course')
+    if (hasActiveUploads(chapters)) return fail('Please wait for your chapter files to finish uploading.')
 
-    setUploading(true);
-    setProgress(0);
+    // Catch blank titles and missing files before anything uploads
+    const curriculumProblem = validateCurriculum(chapters)
+    if (curriculumProblem) return fail(curriculumProblem)
+
+    setUploading(true)
+    setProgress(0)
 
     try {
-      let imageDownloadURL = course.image;
-      let videoDownloadURL = course.videoUrl?.[0] || '';
+      // Progress across every file: cover image, preview video and any chapter files still local
+      const files = [image, video, ...collectFiles(chapters)].filter(Boolean) as File[]
+      const totalBytes = files.reduce((sum, f) => sum + f.size, 0) || 1
+      let doneBytes = 0
 
-      // Upload new image if selected
-      if (image) {
-        const imagePath = `courses/images/${Date.now()}-${image.name}`;
-        imageDownloadURL = await uploadFileWithRetry(
-          image,
-          imagePath,
-          (progress) => setProgress(progress * 0.5)
-        );
-
-        // Delete old image if it exists and is different
-        if (course.image && course.image !== imageDownloadURL) {
-          try {
-            const oldImageRef = ref(storage, course.image);
-            await deleteObject(oldImageRef);
-          } catch (deleteError) {
-            console.warn('Could not delete old image:', deleteError);
-          }
-        }
+      const uploadOne = async (file: File, folder: string) => {
+        const url = await uploadToCloudinary(file, folder, (loaded) =>
+          setProgress(((doneBytes + loaded) / totalBytes) * 100)
+        )
+        doneBytes += file.size
+        setProgress((doneBytes / totalBytes) * 100)
+        return url
       }
 
-      // Upload new video if selected
-      if (video) {
-        const videoPath = `courses/videos/${Date.now()}-${video.name}`;
-        videoDownloadURL = await uploadFileWithRetry(
-          video,
-          videoPath,
-          (progress) => setProgress(50 + (progress * 0.5))
-        );
+      const imageUrl = image ? await uploadOne(image, 'courses/images') : course.image
+      const previewVideoUrl = video ? await uploadOne(video, 'courses/videos') : course.videoUrl?.[0]
 
-        // Delete old video if it exists and is different
-        if (course.videoUrl?.[0] && course.videoUrl[0] !== videoDownloadURL) {
-          try {
-            const oldVideoRef = ref(storage, course.videoUrl[0]);
-            await deleteObject(oldVideoRef);
-          } catch (deleteError) {
-            console.warn('Could not delete old video:', deleteError);
-          }
-        }
+      // Safety net: swap any File objects left in the tree for their uploaded URLs,
+      // then drop editor-only fields (progress data, thumbnails) before saving
+      const uploadedChapters = stripTransientFields(
+        await replaceFilesDeep(chapters, (file) => uploadOne(file, 'courses/chapters'))
+      )
+      const sections = convertChaptersToSections(uploadedChapters)
+
+      const res = await fetch(`/api/instructor/courses/${course.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim(),
+          category: selectCategory,
+          level,
+          price: priceValue,
+          image: imageUrl,
+          videoUrl: previewVideoUrl ? [previewVideoUrl] : [],
+          chapters: uploadedChapters,
+          sections,
+        }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data?.error || data?.message || `Request failed (${res.status})`)
       }
+      const { course: updatedCourse } = await res.json()
 
-      if (!image && !video) {
-        setProgress(100);
-      }
-
-      // Convert chapters to sections format for Firebase compatibility
-      const sectionsForFirebase = convertChaptersToSections(chapters);
-
-      // Update course data
-      const updatedCourseData = {
-        title,
-        description,
-        category: selectCategory,
-        level,
-        image: imageDownloadURL,
-        price: parseFloat(price.toString()) || 0,
-        status: 'Edited' as const, // Mark as edited for admin review
-        sections: sectionsForFirebase, // Store converted sections
-        chapters: chapters, // Also store original chapters structure
-        vodeoUrl: [videoDownloadURL], // Fixed: matches your interface
-        lastUpdatedAt: serverTimestamp(),
-        lastUpdatedBy: 'instructor' as const,
-      }
-
-      // Update in Firestore
-      const courseRef = doc(db, 'courses', course.id);
-      await updateDoc(courseRef, updatedCourseData);
-
-      console.log('Course updated successfully');
-      setUploading(false);
-
+      setUploading(false)
       setSubmitMessage({
         type: 'success',
-        message: 'Course updated successfully! Changes will be reviewed by admin.'
-      });
-
-      // Call onSave callback with updated course
-      const updatedCourse: ICourse = {
-        ...course,
-        ...updatedCourseData,
-        lastUpdatedAt: new Date().toISOString(),
-      };
+        message: 'Course updated successfully! Changes will be reviewed by admin.',
+      })
 
       setTimeout(() => {
-        setSubmitMessage(null);
-        onSave(updatedCourse);
-      }, 2000);
-
+        setSubmitMessage(null)
+        onSave(updatedCourse as ICourse)
+      }, 2000)
     } catch (error) {
-      console.error('Update error:', error);
-      setUploading(false);
-      setSubmitMessage({
-        type: 'error',
-        message: `Failed to update course: ${error instanceof Error ? error.message : 'Unknown error'}`
-      });
-      setTimeout(() => setSubmitMessage(null), 5000);
+      console.error('Update error:', error)
+      setUploading(false)
+      fail(`Failed to update course: ${error instanceof Error ? error.message : 'Unknown error'}`)
     }
-  };
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
-      {/* Submit Message Notification */}
+      {/* Submit message */}
       {submitMessage && (
-        <div className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg border backdrop-blur-sm max-w-md ${submitMessage.type === 'success'
-            ? 'bg-green-900/80 border-green-600/50 text-green-100'
-            : 'bg-red-900/80 border-red-600/50 text-red-100'
-          }`}>
+        <div
+          role="status"
+          className={`fixed top-4 right-4 z-50 p-4 rounded-lg shadow-lg border backdrop-blur-sm max-w-md ${
+            submitMessage.type === 'success'
+              ? 'bg-green-900/80 border-green-600/50 text-green-100'
+              : 'bg-red-900/80 border-red-600/50 text-red-100'
+          }`}
+        >
           <div className="flex items-start gap-3">
             {submitMessage.type === 'success' ? (
               <svg className="w-5 h-5 mt-0.5 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
@@ -397,7 +310,7 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
         </div>
       )}
 
-      {/* Animated background elements */}
+      {/* Background decoration */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-40 -right-40 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl animate-pulse"></div>
         <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl animate-pulse delay-1000"></div>
@@ -406,9 +319,12 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
 
       <div className="relative z-10 container mx-auto px-4 py-8 lg:px-8">
         <div className="max-w-5xl mx-auto">
-          {/* Header Section */}
+          {/* Header */}
           <div className="mb-8">
-            <GoBackButton onClick={onCancel} className="mb-6 bg-slate-800/50 border border-slate-700/50 text-slate-300 hover:bg-slate-700/50 hover:text-white transition-all duration-200 backdrop-blur-sm">
+            <GoBackButton
+              onClick={onCancel}
+              className="mb-6 bg-slate-800/50 border border-slate-700/50 text-slate-300 hover:bg-slate-700/50 hover:text-white transition-all duration-200 backdrop-blur-sm"
+            >
               ← Back to Courses
             </GoBackButton>
 
@@ -428,9 +344,8 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
             </div>
           </div>
 
-          {/* Main Form */}
           <form onSubmit={handleUpdate} className="space-y-8">
-            {/* Course Details Card */}
+            {/* Course details */}
             <div className="bg-slate-900/50 border border-slate-800/50 rounded-2xl p-6 lg:p-8 backdrop-blur-sm">
               <div className="flex items-center mb-6">
                 <div className="w-8 h-8 bg-gradient-to-r from-blue-500 to-purple-500 rounded-lg flex items-center justify-center mr-3">
@@ -443,7 +358,6 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Title */}
                 <div className="lg:col-span-2 space-y-2">
                   <Label htmlFor="title" className="text-slate-300 font-medium">Course Title *</Label>
                   <Input
@@ -457,7 +371,6 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                   />
                 </div>
 
-                {/* Description */}
                 <div className="lg:col-span-2 space-y-2">
                   <Label htmlFor="description" className="text-slate-300 font-medium">Course Description *</Label>
                   <textarea
@@ -470,16 +383,26 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                   />
                 </div>
 
-                {/* Price */}
+                {/* Read-only: the code can't change after creation */}
+                <div className="space-y-2">
+                  <Label className="text-slate-300 font-medium">Course Code</Label>
+                  <Input
+                    value={course.code ?? ''}
+                    disabled
+                    className="bg-slate-800/30 border-slate-700/50 text-slate-400 h-12 font-mono"
+                  />
+                </div>
+
                 <div className="space-y-2">
                   <Label htmlFor="price" className="text-slate-300 font-medium">Course Price *</Label>
                   <div className="relative">
                     <span className="absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400 text-lg font-medium">$</span>
                     <Input
+                      id="price"
                       type="number"
                       placeholder="0.00"
                       value={price}
-                      onChange={(e) => setPrice(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => setPrice(e.target.value)}
                       required
                       min="0"
                       step="0.01"
@@ -488,19 +411,14 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                   </div>
                 </div>
 
-                {/* Category */}
                 <div className="space-y-2">
-                  <Label htmlFor="category" className="text-slate-300 font-medium">Category *</Label>
-                  <Select
-                    value={selectCategory}
-                    onValueChange={handleSelectChange}
-                    required
-                  >
+                  <Label className="text-slate-300 font-medium">Category *</Label>
+                  <Select value={selectCategory} onValueChange={setSelectedCategory} required>
                     <SelectTrigger className="bg-slate-800/50 border-slate-700/50 text-white focus:border-blue-500/50 focus:ring-blue-500/20 h-12 transition-all duration-200">
                       <SelectValue placeholder="Select a category..." />
                     </SelectTrigger>
                     <SelectContent className="bg-slate-800 border-slate-700">
-                      {options.map((option) => (
+                      {categoryOptions.map((option) => (
                         <SelectItem
                           key={option.value}
                           value={option.value}
@@ -513,14 +431,9 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                   </Select>
                 </div>
 
-                {/* Level */}
                 <div className="space-y-2">
-                  <Label htmlFor="level" className="text-slate-300 font-medium">Difficulty Level *</Label>
-                  <Select
-                    value={level}
-                    onValueChange={handleLevelChange}
-                    required
-                  >
+                  <Label className="text-slate-300 font-medium">Difficulty Level *</Label>
+                  <Select value={level} onValueChange={(v) => setLevel(v as Level)} required>
                     <SelectTrigger className="bg-slate-800/50 border-slate-700/50 text-white focus:border-blue-500/50 focus:ring-blue-500/20 h-12 transition-all duration-200">
                       <SelectValue placeholder="Select difficulty level..." />
                     </SelectTrigger>
@@ -540,7 +453,7 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
               </div>
             </div>
 
-            {/* Media Upload Card */}
+            {/* Media */}
             <div className="bg-slate-900/50 border border-slate-800/50 rounded-2xl p-6 lg:p-8 backdrop-blur-sm">
               <div className="flex items-center mb-6">
                 <div className="w-8 h-8 bg-gradient-to-r from-green-500 to-blue-500 rounded-lg flex items-center justify-center mr-3">
@@ -552,7 +465,7 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Image Upload with Preview */}
+                {/* Image */}
                 <div className="space-y-3">
                   <Label className="text-slate-300 font-medium">Course Thumbnail</Label>
                   <div className="relative">
@@ -565,22 +478,20 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                     />
                     <label
                       htmlFor="image-upload"
-                      className={`flex flex-col items-center justify-center w-full border-2 border-dashed border-slate-600 rounded-xl cursor-pointer bg-slate-800/30 hover:bg-slate-800/50 transition-all duration-200 group ${imagePreview ? 'h-48' : 'h-32'
-                        }`}
+                      className={`flex flex-col items-center justify-center w-full border-2 border-dashed border-slate-600 rounded-xl cursor-pointer bg-slate-800/30 hover:bg-slate-800/50 transition-all duration-200 group ${
+                        imagePreview ? 'h-48' : 'h-32'
+                      }`}
                     >
                       {imagePreview ? (
                         <div className="relative w-full h-full">
                           <Image
-                            width={100}
-                            height={100}
                             src={imagePreview}
                             alt="Course thumbnail"
-                            className="w-full h-full object-cover rounded-lg"
-                            onError={(e) => {
-                              console.error('Image failed to load:', imagePreview);
-                              // Fallback to placeholder
-                              setImagePreview(null);
-                            }}
+                            fill
+                            unoptimized
+                            sizes="(min-width: 1024px) 40vw, 100vw"
+                            className="object-cover rounded-lg"
+                            onError={() => setImagePreview(null)}
                           />
                           <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 rounded-lg flex items-center justify-center">
                             <p className="text-white text-sm font-medium">Click to change image</p>
@@ -602,7 +513,7 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                   {!image && course.image && <p className="text-xs text-slate-500">Current: Using existing image</p>}
                 </div>
 
-                {/* Video Upload with Preview */}
+                {/* Video */}
                 <div className="space-y-3">
                   <Label className="text-slate-300 font-medium">Course Preview Video</Label>
                   <div className="relative">
@@ -615,8 +526,9 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                     />
                     <label
                       htmlFor="video-upload"
-                      className={`flex flex-col items-center justify-center w-full border-2 border-dashed border-slate-600 rounded-xl cursor-pointer bg-slate-800/30 hover:bg-slate-800/50 transition-all duration-200 group ${videoPreview ? 'h-48' : 'h-32'
-                        }`}
+                      className={`flex flex-col items-center justify-center w-full border-2 border-dashed border-slate-600 rounded-xl cursor-pointer bg-slate-800/30 hover:bg-slate-800/50 transition-all duration-200 group ${
+                        videoPreview ? 'h-48' : 'h-32'
+                      }`}
                     >
                       {videoPreview ? (
                         <div className="relative w-full h-full">
@@ -625,10 +537,7 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                             className="w-full h-full object-cover rounded-lg"
                             controls
                             preload="metadata"
-                            onError={(e) => {
-                              console.error('Video failed to load:', videoPreview);
-                              // Could set fallback or show error message
-                            }}
+                            onError={() => console.error('Video failed to load:', videoPreview)}
                           />
                           <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-200 rounded-lg flex items-center justify-center pointer-events-none">
                             <p className="text-white text-sm font-medium">Click to change video</p>
@@ -652,7 +561,7 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
               </div>
             </div>
 
-            {/* Course Structure - Using consistent chapters/sections */}
+            {/* Curriculum */}
             <div className="bg-slate-900/50 border border-slate-800/50 rounded-2xl p-6 lg:p-8 backdrop-blur-sm">
               <div className="flex items-center mb-6">
                 <div className="w-8 h-8 bg-gradient-to-r from-purple-500 to-pink-500 rounded-lg flex items-center justify-center mr-3">
@@ -663,15 +572,16 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
                 </div>
                 <h2 className="text-xl font-semibold text-white">Course Curriculum</h2>
               </div>
-              <EditCourseSections chapters={chapters} setChapters={setChapters} />
+              <EditCourseSections chapters={chapters} setChapters={setChapters} courseId={course.id} />
             </div>
 
-            {/* Submit Button */}
+            {/* Buttons */}
             <div className="flex justify-center space-x-4 pt-4">
               <button
                 type="button"
                 onClick={onCancel}
-                className="px-8 py-4 bg-slate-700 hover:bg-slate-600 text-white font-semibold rounded-xl transition-all duration-200"
+                disabled={uploading}
+                className="px-8 py-4 bg-slate-700 hover:bg-slate-600 text-white font-semibold rounded-xl transition-all duration-200 disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -712,7 +622,8 @@ const EditCourse: FC<EditCourseProps> = ({ course, onSave, onCancel }) => {
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default EditCourse;
+export default EditCourse
+
