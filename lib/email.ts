@@ -49,7 +49,8 @@ async function deliver(mail: Mail, opts: { link?: string; linkWhenNoKey: "always
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM, // e.g. "CodeWithCasmir <no-reply@yourdomain.com>"
+        from:"CodeWithCasmir <no-reply@yourdomain.com>",
+          //process.env.EMAIL_FROM, // e.g. 
         to: mail.to,
         subject: mail.subject,
         html: mail.html,
